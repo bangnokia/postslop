@@ -154,12 +154,8 @@ export function Sidebar({ section, filter, accounts, open, onClose }: { section:
               </a>
             ))}
           </div>
-        </nav>
-        <div className="sidebar-section">
-          <a className="sidebar-heading" href="#/accounts" onClick={onClose} aria-current={section === "accounts" ? "page" : undefined}>
-            Accounts
-          </a>
-          <ul className="sidebar-accounts">
+          {nav("#/accounts", "user", "Accounts", section === "accounts")}
+          <div className="nav-sub">
             {/* Every account, by site; a site without any shows as not connected. */}
             {PLATFORMS.flatMap((platform): { key: string; platform: Platform; account?: Account; missing?: boolean }[] => {
               const listing = accounts.accounts;
@@ -168,17 +164,21 @@ export function Sidebar({ section, filter, accounts, open, onClose }: { section:
             }).map(({ key, platform, account, missing }) => {
               const state = missing ? "off" : !account ? "checking" : !usable(account) ? "off" : account.available ? "ready" : "attention";
               return (
-                <li key={key}>
-                  <a href="#/accounts" onClick={onClose} title={missing ? "Not connected" : !account ? "Checking…" : !usable(account) ? (account.connected ? "Turned off" : "Not connected") : (account.reason ?? (account.available ? "Ready" : "Needs attention"))}>
-                    <PlatformIcon platform={platform} size={16} />
-                    <span className="sidebar-handle">{account?.handle ? `@${account.handle.replace(/^@/, "")}` : PLATFORM_NAMES[platform]}</span>
-                    <span className="status-dot" data-state={state} aria-label={state} />
-                  </a>
-                </li>
+                <a
+                  key={key}
+                  className="nav-item nav-item-sub"
+                  href="#/accounts"
+                  onClick={onClose}
+                  title={missing ? "Not connected" : !account ? "Checking…" : !usable(account) ? (account.connected ? "Turned off" : "Not connected") : (account.reason ?? (account.available ? "Ready" : "Needs attention"))}
+                >
+                  <PlatformIcon platform={platform} size={14} />
+                  <span className="sidebar-handle">{account?.handle ? `@${account.handle.replace(/^@/, "")}` : PLATFORM_NAMES[platform]}</span>
+                  <span className="status-dot" data-state={state} aria-label={state} />
+                </a>
               );
             })}
-          </ul>
-        </div>
+          </div>
+        </nav>
         <div className="sidebar-footer">
           <div className="segmented theme-switch" role="radiogroup" aria-label="Theme">
             {THEMES.map((item) => (
