@@ -80,10 +80,14 @@ final readonly class ThreadsPublisher implements Publisher
 
     public function publish(string $requestId, string $text, array $images, ?VideoAttachment $video = null): array
     {
-        // Threads' web video path (rupload_igvideo, a cover frame, transcoding before configure) is neither documented
-        // in the protocol reference nor verified, so a video is refused before any request instead of guessed at.
-        if ($video !== null) {
-            return $this->result('failed', 'Threads cannot take videos from Postslop yet. Nothing was posted.');
+        if (
+            $video !== null
+            && ($images !== [] || $video->milliseconds > (Platforms::VIDEO_SECONDS['threads'] * 1000))
+        ) {
+            return $this->result(
+                'failed',
+                'Use one video up to five minutes long, without images. Nothing was posted.',
+            );
         }
         $submitted = false;
         try {
@@ -93,15 +97,16 @@ final readonly class ThreadsPublisher implements Publisher
             if (count($images) > Platforms::maxImages(['threads'])) {
                 throw new RemoteSessionFailure('Postslop supports up to four images per Threads post.');
             }
-            if (trim($text) === '' && $images === []) {
-                throw new RemoteSessionFailure('Threads needs text or an image.');
+            if (trim($text) === '' && $images === [] && $video === null) {
+                throw new RemoteSessionFailure('Threads needs text, an image, or a video.');
             }
             $session = $this->connect();
             $children = [];
-            foreach ($images as $image) {
+            $attachments = $video === null ? $images : [$video];
+            foreach ($attachments as $attachment) {
                 $children[] = [
-                    'upload_id' => $this->upload($session, $image, count($images)),
-                    'custom_accessibility_caption' => $image->alt,
+                    'upload_id' => $this->upload($session, $attachment, count($attachments)),
+                    'custom_accessibility_caption' => $attachment->alt,
                 ];
             }
             $info = [
@@ -112,6 +117,11 @@ final readonly class ThreadsPublisher implements Publisher
                 'excluded_inline_media_ids' => '[]',
                 'fediverse_composer_enabled' => true,
             ];
+            if ($video !== null) {
+                $info['gif_media_id'] = null;
+                // Give Threads time to process the upload; never poll by repeating configure.
+                sleep(3);
+            }
             $body = [
                 'audience' => 'default',
                 'caption' => $text,
@@ -157,7 +167,7 @@ final readonly class ThreadsPublisher implements Publisher
                 );
             $code = $response->getStatusCode();
             $data = self::json($response);
-            if ($code >= 500 || $code === 408) {
+            if ($code >= 500 || $code === 408 || $code === 202) {
                 return $this->unknown();
             }
             if ($code >= 400 && $code < 500) {
@@ -177,7 +187,7 @@ final readonly class ThreadsPublisher implements Publisher
                 !$response->ok()
                 || ($data['status'] ?? null) !== 'ok'
                 || !is_array($media)
-                || !$this->confirmed($media, $session, $text, $images)
+                || !$this->confirmed($media, $session, $text, $attachments)
             ) {
                 return $this->unknown();
             }
@@ -360,39 +370,41 @@ final readonly class ThreadsPublisher implements Publisher
         return $body['data'];
     }
 
-    private function upload(array $session, ImageAttachment $image, int $count): string
+    private function upload(array $session, ImageAttachment|VideoAttachment $attachment, int $count): string
     {
+        $video = $attachment instanceof VideoAttachment;
         $id = self::uploadId();
         $name = 'fb_uploader_' . $id;
         $response = $session['client']->request(
             'POST',
-            $session['url'] . '/rupload_igphoto/' . $name,
+            $session['url'] . ($video ? '/rupload_igvideo/' : '/rupload_igphoto/') . $name,
             headers: [
                 ...$session['headers'],
-                'Content-Type' => $image->mimeType,
-                'X-Entity-Type' => $image->mimeType,
+                'Content-Type' => $attachment->mimeType,
+                'X-Entity-Type' => $attachment->mimeType,
                 'X-Entity-Name' => $name,
-                'X-Entity-Length' => (string) strlen($image->bytes),
+                'X-Entity-Length' => (string) strlen($attachment->bytes),
                 'Offset' => '0',
                 'X-Instagram-Rupload-Params' => self::encode([
                     'is_sidecar' => $count > 1 ? '1' : '0',
                     'is_threads' => '1',
-                    'media_type' => 1,
+                    ...($video ? ['extract_cover_frame' => '1'] : []),
+                    'media_type' => $video ? 2 : 1,
                     'upload_id' => $id,
-                    'upload_media_height' => $image->height,
-                    'upload_media_width' => $image->width,
+                    'upload_media_height' => $attachment->height,
+                    'upload_media_width' => $attachment->width,
                 ]),
             ],
-            body: $image->bytes,
+            body: $attachment->bytes,
         );
         $data = self::json($response);
         if (!$response->ok() || ($data['status'] ?? null) !== 'ok' || (string) ($data['upload_id'] ?? '') !== $id) {
-            throw new RemoteSessionFailure('Threads did not confirm the image upload. No post was submitted.');
+            throw new RemoteSessionFailure('Threads did not confirm the media upload. No post was submitted.');
         }
         return $id;
     }
 
-    private function confirmed(array $media, array $session, string $text, array $images): bool
+    private function confirmed(array $media, array $session, string $text, array $attachments): bool
     {
         if (
             !is_string($media['code'] ?? null)
@@ -405,20 +417,23 @@ final readonly class ThreadsPublisher implements Publisher
         }
         $attached = match ($media['media_type'] ?? null) {
             8 => $media['carousel_media'] ?? [],
-            1 => [$media],
+            1, 2 => [$media],
             default => [],
         };
-        if (!is_array($attached) || count($attached) !== count($images)) {
+        if (!is_array($attached) || count($attached) !== count($attachments)) {
             return false;
         }
-        foreach ($images as $index => $image) {
+        foreach ($attachments as $index => $attachment) {
+            if ($attachment instanceof VideoAttachment !== (($attached[$index]['media_type'] ?? null) === 2)) {
+                return false;
+            }
             if (
-                $image->alt !== ''
+                $attachment->alt !== ''
                 && (
                     $attached[$index]['accessibility_caption']
                     ?? $attached[$index]['custom_accessibility_caption']
                     ?? null
-                ) !== $image->alt
+                ) !== $attachment->alt
             ) {
                 return false;
             }

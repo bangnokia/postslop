@@ -40,6 +40,7 @@ final class Platforms
         'x' => 140,
         'bluesky' => 180,
         'linkedin' => 600,
+        'threads' => 300,
     ];
 
     // The shortest video a site takes, in seconds, where it has a minimum.

@@ -56,17 +56,18 @@ module.exports = async (req, res) => {
     }
     return send(res, 400, { errors: [{ message: 'Unmodeled account query' }] });
   }
-  if (req.method === 'POST' && path.startsWith('/rupload_igphoto/')) {
+  const video = path.startsWith('/rupload_igvideo/');
+  if (req.method === 'POST' && (video || path.startsWith('/rupload_igphoto/'))) {
     if (scenario === 'upload-failed') return send(res, 503, 'Upload interrupted');
     const params = JSON.parse(req.headers['x-instagram-rupload-params'] || '{}');
     const id = params.upload_id;
-    if (params.is_threads !== '1' || params.media_type !== 1 || !params.upload_media_height || !params.upload_media_width
-      || !['image/png', 'image/jpeg', 'image/webp'].includes(req.headers['content-type']) || !bytes.length || bytes.length > 8000000
+    if (params.is_threads !== '1' || params.media_type !== (video ? 2 : 1) || (video && (params.extract_cover_frame !== '1' || params.is_sidecar !== '0')) || !params.upload_media_height || !params.upload_media_width
+      || !(video ? ['video/mp4', 'video/quicktime'] : ['image/png', 'image/jpeg', 'image/webp']).includes(req.headers['content-type']) || !bytes.length || bytes.length > (video ? 20 * 1024 * 1024 : 8000000)
       || req.headers['x-entity-length'] !== String(bytes.length) || req.headers.offset !== '0'
-      || req.headers['x-entity-name'] !== `fb_uploader_${id}` || path !== `/rupload_igphoto/fb_uploader_${id}`) {
+      || req.headers['x-entity-name'] !== `fb_uploader_${id}` || path !== `/rupload_${video ? 'igvideo' : 'igphoto'}/fb_uploader_${id}`) {
       return send(res, 422, { status: 'fail' });
     }
-    uploads.set(id, { id, sidecar: params.is_sidecar, sha256: createHash('sha256').update(bytes).digest('hex') });
+    uploads.set(id, { id, video, sidecar: params.is_sidecar, sha256: createHash('sha256').update(bytes).digest('hex') });
     return send(res, 200, { status: 'ok', upload_id: id });
   }
   if (req.method === 'POST' && /^\/api\/v1\/media\/configure_(text_only_post|text_post_app_feed|text_post_app_sidecar)\/$/.test(path)) {
@@ -85,18 +86,20 @@ module.exports = async (req, res) => {
     if (scenario === 'rejected') return send(res, 200, { status: 'fail', message: 'fixture-threads-session' });
     const media = {
       code: 'Fixture_' + (posts.length + 1), user: { pk: '12345', username: 'tester' },
-      caption: { text: input.caption }, media_type: sidecar ? 8 : single ? 1 : 19,
+      caption: { text: input.caption }, media_type: sidecar ? 8 : single ? (uploads.get(input.upload_id).video ? 2 : 1) : 19,
     };
     const childMedia = children.map((child) => ({ media_type: 1, accessibility_caption: child.custom_accessibility_caption }));
     if (sidecar) media.carousel_media = childMedia;
     if (single) media.accessibility_caption = childMedia[0].accessibility_caption;
     posts.push({ text: input.caption, children, media: structuredClone(media) });
+    if (scenario === 'processing') return send(res, 202, { status: 'ok', media });
     if (scenario === 'unknown') return send(res, 502, 'Lost reply after accepting the post');
     if (scenario === 'timeout') return send(res, 408, 'Timeout after accepting the post');
     if (scenario === 'disconnect') return req.socket.destroy();
     if (scenario === 'malformed') return send(res, 200, '<html>Unexpected response</html>');
     if (scenario === 'wrong-author') media.user.username = 'someone_else';
     if (scenario === 'wrong-text') media.caption.text = 'A different post';
+    if (scenario === 'cover-only') media.media_type = 1;
     if (scenario === 'missing-image') media.media_type = 19;
     if (scenario === 'missing-alt') delete media.accessibility_caption;
     if (scenario === 'unsafe-code') media.code = '../elsewhere?utm_source=tracking';

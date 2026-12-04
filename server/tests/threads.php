@@ -10,7 +10,6 @@ use App\Core\VideoFile;
 use App\Core\Publishing;
 use App\Social\SessionStore;
 use App\Social\ThreadsPublisher;
-use App\Social\VideoAttachment;
 use Crab\Contracts\HttpClient\Client;
 use Crab\Queue\Consumer;
 use Crab\Testing\Api;
@@ -106,20 +105,21 @@ try {
     threads_check($publisher->publish(PostRequest::uuid(), str_repeat('é', 500), [])['status'] === 'published', '500-character post failed');
     threads_check($publisher->publish(PostRequest::uuid(), str_repeat('é', 501), [])['status'] === 'failed' && $stats()['submissions'] === 1, 'Overlong text was sent');
 
-    // Threads takes no videos from Postslop: a dummy video is refused before any request. The core either refuses it
-    // up front or records a safe failure, depending on Platforms::VIDEO_SECONDS; either way nothing reaches Threads.
+    threads_check($account['maxVideoSeconds'] === 300, 'Threads video limit was not exposed');
     $dummy = threads_mp4();
     threads_check(VideoFile::inspect($dummy) === ['width' => 640, 'height' => 360, 'milliseconds' => 3000], 'The dummy video is not a readable MP4');
-    $reset();
-    $refusal = $publisher->publish(PostRequest::uuid(), 'A video post', [], new VideoAttachment('postslop-video.mp4', 'video/mp4', $dummy, 'A dummy clip', 640, 360, 3000));
-    threads_check($refusal['status'] === 'failed' && str_contains($refusal['error'], 'cannot take videos'), 'Threads did not refuse a video');
-    try {
-        $post = $core->create(PostRequest::fromApi(['text' => 'A video post', 'platforms' => ['threads'], 'video' => ['data' => base64_encode($dummy), 'mimeType' => 'video/mp4']]));
-        threads_check($post['status'] === 'failed' && $post['results'][0]['status'] === 'failed', 'A Threads video post did not fail safely');
-    } catch (Failure $error) {
-        threads_check($error->kind === Failure::INVALID && str_contains($error->getMessage(), 'Threads'), 'The core refused a Threads video without naming Threads');
+    foreach (['' => 'published', 'cover-only' => 'unknown', 'processing' => 'unknown', 'upload-failed' => 'failed'] as $scenario => $expected) {
+        $reset($scenario);
+        $request = PostRequest::fromApi(['text' => '', 'platforms' => ['threads'], 'video' => ['data' => base64_encode($dummy), 'mimeType' => 'video/mp4', 'alt' => 'A fixture clip']]);
+        $post = $core->create($request);
+        threads_check($post['status'] === $expected, 'Unexpected Threads video result: ' . json_encode($post['results']));
+        $core->create($request);
+        $seen = $stats();
+        threads_check($seen['submissions'] === ($expected === 'failed' ? 0 : 1), 'Wrong number of video submissions');
+        if ($expected !== 'failed') {
+            threads_check($seen['uploads'][0]['sha256'] === hash('sha256', $dummy), 'Video bytes changed');
+        }
     }
-    threads_check($stats()['submissions'] === 0 && $stats()['uploads'] === [] && $stats()['posts'] === [], 'A refused Threads video reached the site');
 
     foreach (['wrong-viewer', 'wrong-profile-id', 'wrong-handle', 'missing-viewer', 'missing-profile', 'expired', 'query-changed', 'upload-failed'] as $scenario) {
         $reset($scenario);
@@ -184,7 +184,7 @@ try {
     threads_check($sent['status'] === 'published' && $stats()['submissions'] === 2, 'CLI --now did not publish synchronously');
     $api->delete('/api/v1/accounts/threads')->assertStatus(200);
     threads_check(!$sessions->summary('threads')['connected'], 'Removing Threads kept its session');
-    echo "Threads checks passed: account identity, cookies, text/images/alt text, limits, safe retries, uncertain outcomes, own queue, HTTP account management, CLI drafts, and video refusals.\n";
+    echo "Threads checks passed: account identity, cookies, text/images/alt text, limits, safe retries, uncertain outcomes, own queue, HTTP account management, CLI drafts, and single videos.\n";
 } finally {
     proc_terminate($fake);
     foreach ($pipes as $pipe) { fclose($pipe); }

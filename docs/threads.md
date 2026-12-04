@@ -1,6 +1,6 @@
 # Threads
 
-Threads is an experimental destination in the CLI, HTTP API, web composer and Raycast extension. Automated checks use a local fake site. Read-only sign-in has been verified with an imported Chrome session; live publication has not been verified. Threads takes no videos from Postslop: its video upload is undocumented here, needs a cover frame, and its processing step would resend the post.
+Threads is an experimental destination in the CLI, HTTP API, web composer and Raycast extension. Automated checks use a local fake site. Read-only sign-in has been verified with an imported Chrome session; live publication has not been verified. Postslop accepts one MP4 or MOV up to 20 MiB and five minutes, instead of images. It asks Threads to extract the cover frame and submits the post only once.
 
 ## Setup
 
@@ -14,6 +14,7 @@ bin/postslop setup threads --threads=YOUR_HANDLE
 bin/postslop setup threads --threads=YOUR_HANDLE --browser=firefox
 
 bin/postslop post "Hello Threads" --to=threads             # saves a draft
+bin/postslop post "A clip" --video=clip.mp4 --to=threads   # also a draft
 bin/postslop post "Hello Threads" --to=threads --now       # explicitly publishes
 bin/postslop post "Tomorrow's post" --to=threads --at="tomorrow 9am"
 ```
@@ -30,7 +31,7 @@ Threads' web API is undocumented and its persisted query IDs and provider flags 
 
 ## Protocol reference
 
-The adapter uses the web protocol described by the public [threads-bot source at commit 93f1c38](https://github.com/alpersamur3/threads-bot/tree/93f1c38187ab70c5ec6a60aefed4c3e860aeecac/src): homepage LSD/DTSG tokens, viewer/profile GraphQL queries, `rupload_igphoto`, and the text, image and carousel configuration endpoints. The observed account responses use `data.viewer.user` and `data.user`; the `xdt_*` root-field headers are backend names, not response keys. This is a protocol reference, not a runtime dependency. Postslop does not use that library's automatic retries or credential-login behavior.
+The adapter uses the web protocol described by the public [threads-bot source at commit 93f1c38](https://github.com/alpersamur3/threads-bot/tree/93f1c38187ab70c5ec6a60aefed4c3e860aeecac/src): homepage LSD/DTSG tokens, viewer/profile GraphQL queries, `rupload_igphoto`, `rupload_igvideo` with `extract_cover_frame`, and the text, single-media and carousel configuration endpoints. A video result must identify the returned media as a video; a cover image alone does not confirm publication. The observed account responses use `data.viewer.user` and `data.user`; the `xdt_*` root-field headers are backend names, not response keys. This is a protocol reference, not a runtime dependency. Postslop does not use that library's automatic retries or credential-login behavior.
 
 Image descriptions use `custom_accessibility_caption`, with confirmation required in the returned media. That field's live Threads behavior remains unverified. The fake site's responses exercise Postslop's handling; they do not establish live compatibility.
 
