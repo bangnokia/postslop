@@ -88,7 +88,7 @@ try {
         ],
     ], 'test');
     $import();
-    $publisher = new BlueskyPublisher($http, $sessions, videoPollSeconds: 0.05, videoWaitSeconds: 1.0);
+    $publisher = new BlueskyPublisher($http, $sessions, 'bluesky:tester.test', videoPollSeconds: 0.05, videoWaitSeconds: 1.0);
     $reset = static fn(string $scenario = '') => $http->post($url . '/__reset', json: ['scenario' => $scenario]);
     $stats = static fn(): array => $http->get($url . '/__stats')->json();
     $bytes = bluesky_video(640, 360, 3000);

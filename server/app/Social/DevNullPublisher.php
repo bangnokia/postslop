@@ -18,12 +18,13 @@ final readonly class DevNullPublisher implements Publisher
     public function __construct(
         private Client $http,
         private SessionStore $sessions,
+        private string $account,
     ) {}
 
     public function status(): array
     {
         $status = ['id' => 'dev-null', 'label' => 'dev-null.sh', 'available' => false];
-        $handle = $this->sessions->expectedHandle('dev-null');
+        $handle = $this->sessions->expectedHandle($this->account);
         if ($handle !== null) {
             $status['handle'] = $handle;
         }
@@ -160,7 +161,7 @@ final readonly class DevNullPublisher implements Publisher
             );
         } finally {
             if ($session !== null) {
-                $this->sessions->write('dev-null', $session['jar']->state());
+                $this->sessions->write($this->account, $session['jar']->state());
             }
         }
     }
@@ -183,7 +184,7 @@ final readonly class DevNullPublisher implements Publisher
     /** @return array{url: string, client: Client, jar: DevNullCookieJar, handle: string, version: ?string} */
     private function connect(): array
     {
-        $state = $this->sessions->read('dev-null');
+        $state = $this->sessions->read($this->account);
         if (($state['cookies'] ?? []) === []) {
             throw new RemoteSessionFailure('Import your signed-in dev-null.sh browser session to connect.');
         }
@@ -191,7 +192,7 @@ final readonly class DevNullPublisher implements Publisher
         $jar = new DevNullCookieJar($state, $url);
         $client = $this->http->timeout(35)->retry(0)->cookies($jar);
         $response = $client->get($url . '/settings/profile', headers: $this->headers($url));
-        $this->sessions->write('dev-null', $jar->state());
+        $this->sessions->write($this->account, $jar->state());
         if (!$response->ok()) {
             throw new RemoteSessionFailure(
                 'dev-null.sh did not accept the profile check. Check the connection and your browser sign-in.',
@@ -204,7 +205,7 @@ final readonly class DevNullPublisher implements Publisher
         $user = $page['props']['auth']['user'] ?? null;
         // The site renamed username to handle; use the same identity for checks and post verification.
         $handle = $user['handle'] ?? $user['username'] ?? null;
-        $expected = ltrim($this->sessions->expectedHandle('dev-null') ?? '', '@');
+        $expected = ltrim($this->sessions->expectedHandle($this->account) ?? '', '@');
         if (!is_array($user) || !is_string($handle) || $handle === '' || ($user['id'] ?? null) === null) {
             throw new RemoteSessionFailure(
                 'dev-null.sh returned an unrecognized account profile. Check for a Postslop update or sign in again.',

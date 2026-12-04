@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Console\AccountList;
 use App\Console\AccountSetup;
+use App\Console\GroupList;
 use App\Console\PostCreate;
 use App\Console\PostDelete;
 use App\Console\PostList;
@@ -17,6 +18,7 @@ use Crab\Command;
 // bin/postslop gives each of these a short name: postslop post, postslop posts, …
 Command::add('account:list', AccountList::class);
 Command::add('account:setup', AccountSetup::class);
+Command::add('group:list', GroupList::class);
 Command::add('post:create', PostCreate::class);
 Command::add('post:list', PostList::class);
 Command::add('post:show', PostShow::class);

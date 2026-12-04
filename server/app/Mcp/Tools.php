@@ -23,16 +23,17 @@ final readonly class Tools
             'pattern' => '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
             'description' => 'A lowercase UUID. For a new draft, generate it once and reuse it after a lost response.',
         ];
-        $platform = ['type' => 'string', 'enum' => Platforms::IDS];
+        $account = self::account();
+        $group = self::group();
         $content = self::content();
         $definitions = [
             'postslop_accounts' => [
-                'description' => 'List account handles, availability, text/image limits and failure details. Use available accounts only; ask the user to reconnect unavailable accounts. Never request browser cookies.',
+                'description' => 'List accounts (each id is site:handle, such as x:yourname; a site may hold several), their availability, text/image/video limits and failure details, and the groups of accounts a post can go to together. Use available accounts only; ask the user to reconnect unavailable accounts. Never request browser cookies.',
                 'inputSchema' => self::object([]),
             ],
             'postslop_check_account' => [
                 'description' => 'Refresh the sign-in status of one account without checking the other sites. Returns metadata, never credentials.',
-                'inputSchema' => self::object(['platform' => $platform], ['platform']),
+                'inputSchema' => self::object(['account' => $account], ['account']),
             ],
             'postslop_list_posts' => [
                 'description' => 'List saved posts and delivery results, newest first. Pass next from the previous response as before for another page.',
@@ -55,6 +56,8 @@ final readonly class Tools
                         'maxItems' => 8,
                     ],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+                    'account' => [...$account, 'description' => 'Only posts to this account.'],
+                    'group' => [...$group, 'description' => 'Only posts to the accounts of this group.'],
                     'before' => [
                         'type' => 'string',
                         'pattern' => '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$',
@@ -67,12 +70,12 @@ final readonly class Tools
                 'inputSchema' => self::object(['id' => $id], ['id']),
             ],
             'postslop_create_draft' => [
-                'description' => 'Save a draft; never publishes or schedules. Require an explicit list of destinations and a stable requestId. Repeating the same requestId/content returns the existing post, even if it has since been published.',
-                'inputSchema' => self::object(['requestId' => $id, ...$content], ['requestId', 'text', 'platforms']),
+                'description' => 'Save a draft; never publishes or schedules. Name its destinations explicitly, as accounts and/or a group, and give a stable requestId. Repeating the same requestId/content returns the existing post, even if it has since been published.',
+                'inputSchema' => self::object(['requestId' => $id, ...$content], ['requestId', 'text']),
             ],
             'postslop_update_draft' => [
-                'description' => 'Replace all text, destinations, images and video of an editable post and return it to draft, clearing any schedule. Send all images to keep, or [] to remove them; omit video to remove it. Read the post first. Schedule again explicitly if wanted.',
-                'inputSchema' => self::object(['id' => $id, ...$content], ['id', 'text', 'platforms', 'images']),
+                'description' => 'Replace all text, destinations, images and video of an editable post and return it to draft, clearing any schedule. Send its accounts (the post\'s accounts field) or a group, all images to keep, or [] to remove them; omit video to remove it. Read the post first. Schedule again explicitly if wanted.',
+                'inputSchema' => self::object(['id' => $id, ...$content], ['id', 'text', 'images']),
             ],
             'postslop_schedule_post' => [
                 'description' => 'Schedule an existing draft or move its schedule, only when the user explicitly asks. Resolve their timezone and send an ISO 8601 timestamp with an offset. null cancels the schedule and returns it to draft. The running server sends it through its queues when due.',
@@ -128,11 +131,13 @@ final readonly class Tools
         $input = Arguments::validate($arguments, self::definitions()[$name]['inputSchema']);
         return match ($name) {
             'postslop_accounts' => $this->publishing->accounts(),
-            'postslop_check_account' => $this->publishing->refreshAccount($input['platform']),
+            'postslop_check_account' => $this->publishing->refreshAccount($input['account']),
             'postslop_list_posts' => $this->publishing->list(
                 $input['statuses'] ?? [],
                 $input['limit'] ?? 20,
                 $input['before'] ?? null,
+                $input['account'] ?? null,
+                $input['group'] ?? null,
             ),
             'postslop_get_post' => $this->publishing->find($input['id']),
             'postslop_create_draft' => $this->publishing->createQueued(PostRequest::fromApi([
@@ -149,15 +154,40 @@ final readonly class Tools
         };
     }
 
+    /** An account's ID from postslop_accounts, or a bare site while it holds one account. */
+    private static function account(): array
+    {
+        return [
+            'type' => 'string',
+            'pattern' =>
+                '^(?:' . implode('|', array_map(preg_quote(...), Platforms::IDS)) . ')(?::[A-Za-z0-9._-]{1,100})?$',
+            'description' => 'An account id from postslop_accounts, such as x:yourname. A bare site, such as x, works only while that site has one account.',
+        ];
+    }
+
+    private static function group(): array
+    {
+        return [
+            'type' => 'string',
+            'pattern' => '^[a-z0-9][a-z0-9-]{0,39}$',
+            'description' => 'A group name from postslop_accounts.',
+        ];
+    }
+
     private static function content(): array
     {
         return [
             'text' => ['type' => 'string', 'maxLength' => 3000],
-            'platforms' => [
+            'accounts' => [
                 'type' => 'array',
-                'items' => ['type' => 'string', 'enum' => Platforms::IDS],
+                'items' => self::account(),
                 'minItems' => 1,
                 'maxItems' => count(Platforms::IDS),
+                'description' => 'Where the post goes: account ids from postslop_accounts, at most one per site. With group, a bare site picks the group\'s account there. When a site has several accounts, never guess one: ask the user.',
+            ],
+            'group' => [
+                ...self::group(),
+                'description' => 'A group name from postslop_accounts: the post goes to its accounts, or with accounts, to the group\'s account on each site named.',
             ],
             'images' => [
                 'type' => 'array',

@@ -163,6 +163,11 @@
   margin: 0;
 }
 
+.destination-group .input {
+  height: 32px;
+  font-size: var(--text-sm);
+}
+
 .destinations {
   display: grid;
   gap: var(--space-2);

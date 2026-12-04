@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Console;
 
 use App\Core\Failure;
+use App\Core\Platforms;
 use App\Core\Publishing;
-use App\Social\SessionStore;
 use Crab\Contracts\Console\Input;
 use Crab\Contracts\Console\Output;
 use Crab\Contracts\HttpClient\Client;
@@ -22,7 +22,6 @@ final readonly class AccountSetup extends CliCommand
 
     public function __construct(
         private Publishing $publishing,
-        private SessionStore $sessions,
         private Client $http,
     ) {}
 
@@ -36,7 +35,10 @@ final readonly class AccountSetup extends CliCommand
             Name sites to import only those; with none, each site's handle is asked for, and an empty
             answer skips that site. First check in the
             browser which account is signed in on each site. Postslop refuses a session that belongs
-            to another account than the handle you give.
+            to another account than the handle you give. A site may hold several accounts: an account
+            with another handle is added beside the site's others, and importing the same one again
+            replaces its session. Sign in to another account in a separate browser profile, and import it
+            with --profile, rather than signing out: signing out usually ends the session already saved.
             Options:
               --browser=NAME chrome (default) or firefox. Chrome asks macOS once for
                              "Chrome Safe Storage" to decrypt its cookies: choose Allow
@@ -111,19 +113,23 @@ final readonly class AccountSetup extends CliCommand
             }
         }
         if ($remote === null) {
-            $this->sessions->import($imported, $browser);
+            $this->publishing->importSessions($imported, $browser);
             $output->line('Checking each session signs in as the account you named…');
             $accounts = $this->publishing->refreshAccounts();
         }
         $ready = true;
-        foreach ($accounts['platforms'] ?? [] as $account) {
-            if (!array_key_exists($account['id'], $handles)) {
+        $ids = array_map(static fn(string $site): string => Platforms::account(
+            $site,
+            $handles[$site],
+        ), array_keys($handles));
+        foreach ($accounts['accounts'] ?? [] as $account) {
+            if (!in_array($account['id'], $ids, true)) {
                 continue;
             }
             $ready = $ready && $account['available'];
             $output->line(sprintf(
-                '  %-12s %s',
-                $account['label'],
+                '  %-24s %s',
+                $account['id'],
                 $account['available'] ? 'ready as @' . $account['handle'] : $account['reason'] ?? 'unavailable',
             ));
         }

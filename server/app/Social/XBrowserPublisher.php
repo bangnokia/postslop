@@ -10,17 +10,21 @@ final readonly class XBrowserPublisher implements Publisher
 {
     private XBrowserProcess $worker;
     private XBrowserProcess $videoWorker;
+    private string $profilePath;
 
     // Paths are explicit so the worker can only receive Postslop's imported session and dedicated profile.
     // @mago-expect lint:excessive-parameter-list
     public function __construct(
         private SessionStore $sessions,
+        private string $account,
         string $nodeBinary,
         string $workerPath,
-        private string $profilePath,
+        string $profiles,
         float $timeoutSeconds = 95,
         private string $baseUrl = 'https://x.com',
     ) {
+        // Each X account has its own browser profile, named after its handle, so accounts never share cookies.
+        $this->profilePath = self::profile($profiles, $account);
         $this->worker = new XBrowserProcess($nodeBinary, $workerPath, $timeoutSeconds);
         // The worker allows a video 150 seconds and reports eight seconds after; this waits a little longer still.
         $this->videoWorker = new XBrowserProcess($nodeBinary, $workerPath, max($timeoutSeconds, 165));
@@ -155,17 +159,23 @@ final readonly class XBrowserPublisher implements Publisher
 
     private function input(string $operation): array
     {
-        $handle = ltrim($this->sessions->expectedHandle('x') ?? '', '@');
+        $handle = ltrim($this->sessions->expectedHandle($this->account) ?? '', '@');
         if (preg_match('/^[a-zA-Z0-9_]{1,15}$/D', $handle) !== 1) {
             throw new \RuntimeException('The intended X account and imported session are required.');
         }
         return [
             'operation' => $operation,
-            'session' => $this->sessions->read('x'),
+            'session' => $this->sessions->read($this->account),
             'profilePath' => $this->profilePath,
             'expectedHandle' => $handle,
             'baseUrl' => $this->baseUrl,
         ];
+    }
+
+    /** The folder where this X account's browser profile is kept, inside the folder of all X profiles. */
+    public static function profile(string $profiles, string $account): string
+    {
+        return rtrim($profiles, '/') . '/' . explode(':', $account, 2)[1];
     }
 
     private function reason(mixed $code): string

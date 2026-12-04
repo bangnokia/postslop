@@ -57,7 +57,7 @@ try {
         'name' => $pair[0], 'value' => $pair[1], 'domain' => '.threads.com', 'path' => '/', 'expires' => -1,
     ], [['sessionid', 'fixture-threads-session'], ['csrftoken', 'fixture-threads-csrf'], ['ds_user_id', '12345']]), 'origins' => []]]], 'test');
     $core = $app->container->get(Publishing::class);
-    $publisher = $app->container->get(DevNullPublisher::class);
+    $publisher = new DevNullPublisher($http, $sessions, 'dev-null:tester');
     $reset = static fn(string $scenario = '') => $http->post($url . '/__reset', json: ['scenario' => $scenario]);
     $stats = static fn(): array => $http->get($url . '/__stats')->json();
     $api = new Api($app)->withToken('accounts-test-token');

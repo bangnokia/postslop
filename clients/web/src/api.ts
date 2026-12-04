@@ -4,18 +4,50 @@ export type Platform = "x" | "bluesky" | "dev-null" | "linkedin" | "threads";
 export const PLATFORMS: Platform[] = ["x", "bluesky", "dev-null", "linkedin", "threads"];
 export const PLATFORM_NAMES: Record<Platform, string> = { x: "X", bluesky: "Bluesky", "dev-null": "dev-null.sh", linkedin: "LinkedIn", threads: "Threads" };
 
+// An account's ID: its site and its handle in lowercase, such as "x:example". A post written before its site held
+// an account names only the bare site, such as "x".
+export type AccountId = string;
+
+export const siteOf = (id: AccountId) => id.split(":", 1)[0] as Platform;
+export const handleOf = (id: AccountId): string | undefined => (id.includes(":") ? id.slice(id.indexOf(":") + 1) : undefined);
+
+// Destinations in the order of the sites.
+export const bySite = (ids: AccountId[]) => [...ids].sort((a, b) => PLATFORMS.indexOf(siteOf(a)) - PLATFORMS.indexOf(siteOf(b)));
+
+// Destinations with one account picked or unpicked. Picking replaces any other account of its site: a post goes to
+// each site from one account, and a group holds one per site.
+export function withAccount(ids: AccountId[], id: AccountId, on: boolean): AccountId[] {
+  const rest = ids.filter((other) => other !== id && (!on || siteOf(other) !== siteOf(id)));
+  return on ? bySite([...rest, id]) : rest;
+}
+
+// "X @example" for an account, or just "X" for a bare site.
+export function destinationName(id: AccountId): string {
+  const handle = handleOf(id);
+  const site = PLATFORM_NAMES[siteOf(id)] ?? siteOf(id);
+  return handle ? `${site} @${handle}` : site;
+}
+
 export type PostStatus = "draft" | "scheduled" | "queued" | "publishing" | "published" | "partial" | "failed" | "unknown";
 
 // Handed to the server's queue and not settled yet: worth checking again shortly.
 export const inFlight = (post: Post) => post.status === "queued" || post.status === "publishing";
 
-// What happened on each site, naming the ones that need attention and why: "Published to X, Bluesky. LinkedIn
-// failed: LinkedIn could not be reached. No post was submitted."
+// The account a post's site goes to: its result's once known, else the post's own; a bare site for older posts.
+export const accountOf = (post: Post, platform: Platform): AccountId =>
+  post.results.find((result) => result.platform === platform)?.account ?? post.accounts?.find((id) => siteOf(id) === platform) ?? platform;
+
+// The post's destinations, one per site, in the post's order.
+export const postAccounts = (post: Post): AccountId[] => post.platforms.map((platform) => accountOf(post, platform));
+
+// What happened on each site, naming the ones that need attention and why: "Published to X @example, Bluesky
+// @example.test. LinkedIn @example failed: LinkedIn could not be reached. No post was submitted."
 export function outcome(post: Post): string {
-  const published = post.results.filter((result) => result.status === "published").map((result) => PLATFORM_NAMES[result.platform]);
+  const name = (result: Result) => destinationName(accountOf(post, result.platform));
+  const published = post.results.filter((result) => result.status === "published").map(name);
   const problems = post.results
     .filter((result) => result.status === "failed" || result.status === "unknown")
-    .map((result) => `${PLATFORM_NAMES[result.platform]} ${result.status === "failed" ? "failed" : "is unknown, check it before posting again"}: ${result.error ?? "no reason given."}`);
+    .map((result) => `${name(result)} ${result.status === "failed" ? "failed" : "is unknown, check it before posting again"}: ${result.error ?? "no reason given."}`);
   return [published.length ? `Published to ${published.join(", ")}.` : "", ...problems].filter(Boolean).join(" ");
 }
 
@@ -23,7 +55,8 @@ export function outcome(post: Post): string {
 export const postTime = (post: Post) => post.publishedAt ?? post.scheduledAt ?? post.updatedAt;
 
 export interface Account {
-  id: Platform;
+  id: AccountId;
+  platform: Platform;
   label: string;
   // Turned on in Postslop; a turned-off account keeps its session but is not offered or published to.
   enabled: boolean;
@@ -43,14 +76,40 @@ export interface Account {
   maxVideoSeconds?: number | null;
 }
 
+// A site, with its limits and its accounts' IDs. A site without accounts is not connected and says how to add one.
+// (It also carries the status of its latest account for older clients; read accounts instead.)
+export interface Site {
+  id: Platform;
+  label: string;
+  accounts: AccountId[];
+  connected?: boolean;
+  reason?: string;
+  maxImages: number;
+  textLimit: number;
+  maxVideoSeconds?: number | null;
+}
+
+// A named set of accounts, at most one per site, that a post can go to together.
+export interface Group {
+  name: string;
+  accounts: AccountId[];
+}
+
+export const GROUP_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
 export interface Accounts {
-  platforms: Account[];
+  // Every account, by site and then by handle.
+  accounts: Account[];
+  platforms: Site[];
+  groups: Group[];
   limits: { maxImages: number; maxImageBytes: number; maxVideoBytes?: number };
   publishingEnabled: boolean;
 }
 
 export interface Result {
   platform: Platform;
+  // The account it was sent from, once known; posts sent before a site could hold several accounts have none.
+  account?: AccountId;
   // Waiting on its site's queue, then being sent, until the site answers.
   status: "queued" | "sending" | "published" | "failed" | "unknown";
   url?: string;
@@ -78,7 +137,9 @@ export interface Post {
   id: string;
   status: PostStatus;
   text: string;
+  // The post's sites, and the account it goes to on each in the same order.
   platforms: Platform[];
+  accounts: AccountId[];
   images: StoredImage[];
   // Older servers leave this out.
   video?: StoredVideo | null;
@@ -105,7 +166,8 @@ export interface NewVideo {
 export interface PostInput {
   requestId?: string;
   text: string;
-  platforms: Platform[];
+  // At most one per site.
+  accounts: AccountId[];
   images: NewImage[];
   video?: NewVideo;
   mode: "now" | "draft" | "schedule";
@@ -172,15 +234,29 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+// Posts to one account, or to any account of a group.
+export interface PostFilter {
+  account?: AccountId;
+  group?: string;
+}
+
+const accountPath = (id: AccountId) => `/accounts/${encodeURIComponent(id)}`;
+const groupPath = (name: string) => `/groups/${encodeURIComponent(name)}`;
+
 export const api = {
   accounts: (refresh = false) => call<Accounts>("GET", `/accounts${refresh ? "?refresh=1" : ""}`),
-  checkAccount: (id: Platform) => call<Account>("POST", `/accounts/${id}/check`, {}),
-  setAccount: (id: Platform, enabled: boolean) => call<Accounts>("PATCH", `/accounts/${id}`, { enabled }),
-  removeAccount: (id: Platform) => call<Accounts>("DELETE", `/accounts/${id}`),
-  posts: (status: PostStatus[] = [], before?: string, limit = 20) => {
+  checkAccount: (id: AccountId) => call<Account>("POST", `${accountPath(id)}/check`, {}),
+  setAccount: (id: AccountId, enabled: boolean) => call<Accounts>("PATCH", accountPath(id), { enabled }),
+  removeAccount: (id: AccountId) => call<Accounts>("DELETE", accountPath(id)),
+  // Creates the group or replaces its accounts.
+  saveGroup: (name: string, accounts: AccountId[]) => call<{ groups: Group[] }>("PUT", groupPath(name), { accounts }),
+  removeGroup: (name: string) => call<{ groups: Group[] }>("DELETE", groupPath(name)),
+  posts: (status: PostStatus[] = [], before?: string, limit = 20, filter: PostFilter = {}) => {
     const query = new URLSearchParams({ limit: String(limit) });
     if (status.length) query.set("status", status.join(","));
     if (before) query.set("before", before);
+    if (filter.account) query.set("account", filter.account);
+    if (filter.group) query.set("group", filter.group);
     return call<{ posts: Post[]; next: string | null }>("GET", `/posts?${query}`);
   },
   // Posts on the calendar from one time up to another, soonest first; drafts are left out.

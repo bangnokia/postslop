@@ -16,7 +16,7 @@ This compiles a small background image helper and installs the extension in Rayc
 - Write in the native Raycast multiline textarea. Ordinary text paste uses **⌘V**.
 - Use **Paste Image** (**⌃⇧V**) to attach a screenshot, copied image pixels, or a copied image file. You can also choose files using the Images field.
 - Attached images appear in the Images list immediately below the textarea. Remove an attachment with its **×** button; edit its optional description below. Image previews are omitted to keep the native form simple.
-- Choose destinations; your selection persists.
+- Choose the accounts to post to, one per site; choosing another account on a site replaces the first. A **Group** picks a group's accounts, which you can still adjust. Your selection persists.
 - Use **Publish** (**⌘Enter**) to save and hand off the post immediately, without another confirmation. Raycast closes while a separate background command finishes publishing. The textarea uses Raycast's standard newline behavior.
 - **New Post** (**⌘N**) opens an empty composer and keeps the previous draft or result in **Saved Posts**.
 - **Escape** leaves the command and keeps the draft. The next launch starts a new post; **Saved Posts** restores anything you were working on.

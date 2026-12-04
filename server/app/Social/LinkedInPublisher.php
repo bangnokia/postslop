@@ -24,12 +24,13 @@ final readonly class LinkedInPublisher implements Publisher
     public function __construct(
         private Client $http,
         private SessionStore $sessions,
+        private string $account,
     ) {}
 
     public function status(): array
     {
         $status = ['id' => 'linkedin', 'label' => 'LinkedIn', 'available' => false];
-        $handle = $this->sessions->expectedHandle('linkedin');
+        $handle = $this->sessions->expectedHandle($this->account);
         if ($handle !== null) {
             $status['handle'] = $handle;
         }
@@ -333,7 +334,7 @@ final readonly class LinkedInPublisher implements Publisher
     /** @return array{url: string, client: Client, cookie: string, csrf: string, agent: string, handle: string} */
     private function connect(): array
     {
-        $state = $this->sessions->read('linkedin');
+        $state = $this->sessions->read($this->account);
         $cookies = [];
         foreach ($state['cookies'] ?? [] as $cookie) {
             if (!is_string($cookie['name'] ?? null) || !is_string($cookie['value'] ?? null)) {
@@ -366,7 +367,7 @@ final readonly class LinkedInPublisher implements Publisher
                 'LinkedIn could not verify this sign-in. Import your browser session again.',
             );
         }
-        $expected = ltrim($this->sessions->expectedHandle('linkedin') ?? '', '@');
+        $expected = ltrim($this->sessions->expectedHandle($this->account) ?? '', '@');
         if ($expected === '' || strtolower($handle) !== strtolower($expected)) {
             throw new RemoteSessionFailure(
                 'The LinkedIn session does not match the intended account. Import it again.',

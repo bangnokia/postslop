@@ -24,16 +24,20 @@ import {
   Attachment,
   attachmentsOf,
   cleanPostURL,
+  destinationName,
+  destinationsOf,
   Draft,
   DraftStore,
   fullyPublished,
   hasContent,
+  migrateDestinations,
   newDraft,
-  Platform,
+  onePerSite,
   platformNames,
-  platforms,
   rememberPublished,
+  resultDestination,
   retryFailed,
+  siteOf,
   submissionAction,
 } from "./draft";
 import { importImage } from "./images";
@@ -71,7 +75,7 @@ function SavedPosts({
             post.result?.status || (post.submitted ? "Unconfirmed" : "Draft")
           }
           accessories={[
-            { text: post.platforms.map((id) => platformNames[id]).join(", ") },
+            { text: destinationsOf(post).map(destinationName).join(", ") },
           ]}
           actions={
             <ActionPanel>
@@ -156,7 +160,7 @@ export default function Postslop() {
         const saved = store.current!.load();
         if (saved.result && fullyPublished(saved.result)) {
           store.current!.archive(saved);
-          commit(newDraft(store.current!.preferredPlatforms()));
+          commit(newDraft(store.current!.preferredAccounts()));
           setNotice("Published. Ready for your next post.");
           setFormVersion((value) => value + 1);
           return;
@@ -188,13 +192,13 @@ export default function Postslop() {
   }
 
   function edit(
-    patch: Partial<Pick<Draft, "text" | "platforms" | "images" | "video">>,
+    patch: Partial<Pick<Draft, "text" | "accounts" | "images" | "video">>,
   ) {
     if (!current.current || current.current.submitted) return;
     const next = { ...current.current, ...patch };
     try {
       commit(next);
-      if (patch.platforms) store.current!.savePlatforms(patch.platforms);
+      if (patch.accounts) store.current!.saveAccounts(patch.accounts);
       setNotice("Draft saved on this Mac.");
     } catch {
       current.current = next;
@@ -205,30 +209,67 @@ export default function Postslop() {
     }
   }
 
-  // Only accounts that are set up and turned on are offered.
-  const offered = platforms.filter((id) => {
-    const account = server?.platforms.find((item) => item.id === id);
-    return (
-      !account || (account.connected !== false && account.enabled !== false)
-    );
-  });
+  // Only accounts that are set up and turned on are offered; until Postslop answers, the draft's own.
+  const offered = server
+    ? server.accounts
+        .filter((account) => account.connected && account.enabled)
+        .map((account) => account.id)
+    : (draft?.accounts ?? []);
+  // Groups with an account to offer, and the one the chosen accounts make up.
+  const groups = (server?.groups ?? [])
+    .map((group) => ({
+      name: group.name,
+      accounts: group.accounts.filter((id) => offered.includes(id)),
+    }))
+    .filter((group) => group.accounts.length);
+  const chosenGroup =
+    groups.find(
+      (group) =>
+        group.accounts.length === draft?.accounts.length &&
+        group.accounts.every((id) => draft.accounts.includes(id)),
+    )?.name ?? "";
+  // A draft from before a site could hold several accounts names sites: each becomes the site's only account.
   useEffect(() => {
     const value = current.current;
     if (!server || !value || value.submitted) return;
-    const kept = value.platforms.filter((id) => offered.includes(id));
-    if (kept.length !== value.platforms.length)
-      commit({ ...value, platforms: kept });
+    const kept = migrateDestinations(
+      value.accounts,
+      server.accounts.map((account) => account.id),
+    ).filter((id) => offered.includes(id));
+    if (
+      kept.length !== value.accounts.length ||
+      kept.some((id, index) => id !== value.accounts[index])
+    )
+      commit({ ...value, accounts: kept });
   }, [server, draft?.requestId]);
+
+  function site(destination: string) {
+    return server?.platforms.find((item) => item.id === siteOf(destination));
+  }
 
   function imageLimit(value: Draft) {
     return Math.min(
       4,
-      ...value.platforms.map(
-        (id) =>
-          server?.platforms.find((item) => item.id === id)?.maxImages ??
-          (id === "dev-null" ? 3 : 4),
+      ...value.accounts.map(
+        (id) => site(id)?.maxImages ?? (siteOf(id) === "dev-null" ? 3 : 4),
       ),
     );
+  }
+
+  function chooseAccounts(chosen: string[]) {
+    const accounts = onePerSite(chosen, current.current?.accounts ?? []);
+    edit({ accounts });
+    const replaced = chosen.filter((id) => !accounts.includes(id));
+    if (replaced.length)
+      setNotice(
+        `A post goes to each site once, so ${replaced.map(destinationName).join(", ")} was replaced.`,
+      );
+  }
+
+  function chooseGroup(name: string) {
+    const accounts = groups.find((group) => group.name === name)?.accounts;
+    if (!accounts || name === chosenGroup) return;
+    edit({ accounts });
   }
 
   async function changeImages(paths: (string | undefined)[]) {
@@ -358,21 +399,26 @@ export default function Postslop() {
           throw new Error(
             "Write something or attach an image or a video first.",
           );
-        if (!submitted.platforms.length)
-          throw new Error("Choose at least one destination.");
+        if (!submitted.accounts.length)
+          throw new Error("Choose at least one account.");
+        if (
+          new Set(submitted.accounts.map(siteOf)).size !==
+          submitted.accounts.length
+        )
+          throw new Error(
+            "Choose one account per site: a post goes to each site once.",
+          );
         if (submitted.images.length > imageLimit(submitted))
           throw new Error(
             `Selected destinations allow ${imageLimit(submitted)} images.`,
           );
         if (submitted.video) {
-          const refusing = submitted.platforms.filter(
-            (id) =>
-              server?.platforms.find((item) => item.id === id)
-                ?.maxVideoSeconds === null,
+          const refusing = submitted.accounts.filter(
+            (id) => site(id)?.maxVideoSeconds === null,
           );
           if (refusing.length)
             throw new Error(
-              `${refusing.map((id) => platformNames[id]).join(", ")} ${refusing.length === 1 ? "takes" : "take"} no videos yet. Remove ${refusing.length === 1 ? "it" : "them"} or the video.`,
+              `${refusing.map((id) => platformNames[siteOf(id)]).join(", ")} ${refusing.length === 1 ? "takes" : "take"} no videos yet. Remove ${refusing.length === 1 ? "it" : "them"} or the video.`,
             );
         }
         if (
@@ -426,7 +472,7 @@ export default function Postslop() {
     if (busyRef.current || !current.current) return;
     const previous = current.current;
     try {
-      commit(newDraft(store.current!.preferredPlatforms()));
+      commit(newDraft(store.current!.preferredAccounts()));
       store.current!.removeAttachments(attachmentsOf(previous));
       setFormVersion((value) => value + 1);
       setNotice("Ready for your next post.");
@@ -440,7 +486,7 @@ export default function Postslop() {
     if (!previous || busyRef.current || taskIsActive(previous)) return;
     try {
       if (hasContent(previous)) store.current!.archive(previous);
-      commit(newDraft(store.current!.preferredPlatforms()));
+      commit(newDraft(store.current!.preferredAccounts()));
       setFormVersion((value) => value + 1);
       setNotice("Ready for a new post. Your previous post is in Saved Posts.");
     } catch (error) {
@@ -474,7 +520,7 @@ export default function Postslop() {
     const previous = current.current;
     try {
       commit({
-        ...newDraft(previous.platforms),
+        ...newDraft(previous.accounts),
         text: previous.text,
         images: previous.images,
         video: previous.video,
@@ -482,7 +528,7 @@ export default function Postslop() {
       });
       setFormVersion((value) => value + 1);
       setNotice(
-        "Editing a new post. Publishing sends it again to the selected destinations.",
+        "Editing a new post. Publishing sends it again to the selected accounts.",
       );
     } catch {
       setNotice("Could not save the draft. Check disk permissions.");
@@ -511,7 +557,7 @@ export default function Postslop() {
   );
   const warning =
     !locked && draft.previouslyPublished.length
-      ? `A previous version was published to ${draft.previouslyPublished.map((id) => platformNames[id]).join(", ")}. This is a new post.`
+      ? `A previous version was published to ${draft.previouslyPublished.map(destinationName).join(", ")}. This is a new post.`
       : undefined;
   return (
     <Form
@@ -581,7 +627,7 @@ export default function Postslop() {
             return url ? (
               <Action.OpenInBrowser
                 key={item.platform}
-                title={`View ${platformNames[item.platform]} Post`}
+                title={`View ${destinationName(resultDestination(draft, item))} Post`}
                 url={url}
               />
             ) : null;
@@ -629,28 +675,45 @@ export default function Postslop() {
           `${Array.from(draft.text).length} characters · ${draft.video ? `1 video (${(draft.video.bytes / 1024 / 1024).toFixed(1)} MiB)` : `${draft.images.length}/${imageLimit(draft)} images`}`
         }
       />
+      {!locked && groups.length > 0 && (
+        <Form.Dropdown
+          id="group"
+          title="Group"
+          value={chosenGroup}
+          onChange={chooseGroup}
+          info="Choose a group's accounts, then add or remove accounts below."
+        >
+          <Form.Dropdown.Item value="" title="None" />
+          {groups.map((group) => (
+            <Form.Dropdown.Item
+              key={group.name}
+              value={group.name}
+              title={group.name}
+            />
+          ))}
+        </Form.Dropdown>
+      )}
       {locked ? (
         <Form.Description
-          title="Destinations"
-          text={draft.platforms.map((id) => platformNames[id]).join(", ")}
+          title="Accounts"
+          text={destinationsOf(draft).map(destinationName).join(", ")}
         />
       ) : (
         <Form.TagPicker
-          id="destinations"
-          title="Destinations"
-          value={draft.platforms}
-          onChange={(value) => edit({ platforms: value as Platform[] })}
+          id="accounts"
+          title="Accounts"
+          value={draft.accounts}
+          onChange={chooseAccounts}
+          info="One account per site: choosing another account on a site replaces the first."
         >
           {offered.map((id) => (
             <Form.TagPicker.Item
               key={id}
               value={id}
               title={
-                draft.video &&
-                server?.platforms.find((item) => item.id === id)
-                  ?.maxVideoSeconds === null
-                  ? `${platformNames[id]} (no videos)`
-                  : platformNames[id]
+                draft.video && site(id)?.maxVideoSeconds === null
+                  ? `${destinationName(id)} (no videos)`
+                  : destinationName(id)
               }
             />
           ))}
@@ -695,7 +758,7 @@ export default function Postslop() {
       {draft.result?.results.map((item) => (
         <Form.Description
           key={item.platform}
-          title={platformNames[item.platform]}
+          title={destinationName(resultDestination(draft, item))}
           text={
             item.status === "published"
               ? "Published ✓"
@@ -708,25 +771,34 @@ export default function Postslop() {
           text={
             action === "Check Result"
               ? "Check Result recovers the previous attempt without sending it again."
-              : "Retry Safely reuses the same request ID. Retry Failed sends only to destinations that definitely failed."
+              : "Retry Safely reuses the same request ID. Retry Failed sends only to accounts that definitely failed."
           }
         />
       )}
       <Form.Separator />
-      {platforms.map((id) => {
-        const account = server?.platforms.find((item) => item.id === id);
-        return (
-          <Form.Description
-            key={id}
-            title={platformNames[id]}
-            text={
-              account
-                ? `${account.handle ? `@${account.handle.replace(/^@/, "")}` : "No account"} · ${account.available ? "Ready" : account.reason || "Unavailable"}`
-                : "Checking account…"
-            }
-          />
-        );
-      })}
+      {server ? (
+        [
+          ...server.accounts.map((account) => (
+            <Form.Description
+              key={account.id}
+              title={account.label}
+              text={`@${account.handle || account.id.slice(account.platform.length + 1)} · ${account.available ? "Ready" : account.reason || "Unavailable"}`}
+            />
+          )),
+          // A site without accounts says how to add one.
+          ...server.platforms
+            .filter((item) => !item.accounts?.length)
+            .map((item) => (
+              <Form.Description
+                key={item.id}
+                title={item.label}
+                text={`No account · ${item.reason || "Not connected"}`}
+              />
+            )),
+        ]
+      ) : (
+        <Form.Description text="Checking accounts…" />
+      )}
       {!locked && (
         <Form.Description text="⌘↵ publish in background · ⌃⇧V paste image · ⌘V paste text." />
       )}

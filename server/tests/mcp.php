@@ -181,7 +181,7 @@ try {
     }
     mcp_call($api, 'postslop_accounts')->assertJson('result.structuredContent.platforms.0.handle', 'fixture');
     mcp_call($api, 'postslop_check_account', [
-        'platform' => 'bluesky',
+        'account' => 'bluesky',
     ])->assertJson('result.structuredContent.available', true);
     mcp_check($publisher->checks === 2, 'Account check did not refresh');
     $old = mcp_call($api->withHeaders(['MCP-Protocol-Version' => '']), 'postslop_accounts')->json('result');
@@ -192,7 +192,7 @@ try {
     );
 
     $id = PostRequest::uuid();
-    $draft = ['requestId' => $id, 'text' => 'Draft from an agent', 'platforms' => ['bluesky']];
+    $draft = ['requestId' => $id, 'text' => 'Draft from an agent', 'accounts' => ['bluesky']];
     mcp_call($api, 'postslop_create_draft', $draft)
         ->assertJson('result.structuredContent.status', 'draft')
         ->assertJson('result.isError', false);
@@ -211,7 +211,7 @@ try {
     mcp_call($api, 'postslop_create_draft', [
         'requestId' => PostRequest::uuid(),
         'text' => 'A video draft from an agent',
-        'platforms' => ['bluesky'],
+        'accounts' => ['bluesky'],
         'video' => $clip,
     ])
         ->assertJson('result.isError', false)
@@ -220,13 +220,13 @@ try {
     mcp_call($api, 'postslop_create_draft', [
         'requestId' => PostRequest::uuid(),
         'text' => 'x',
-        'platforms' => ['dev-null'],
+        'accounts' => ['dev-null'],
         'video' => $clip,
     ])->assertJson('result.structuredContent.error.code', 'invalid');
     mcp_call($api, 'postslop_create_draft', [
         'requestId' => PostRequest::uuid(),
         'text' => 'x',
-        'platforms' => ['bluesky'],
+        'accounts' => ['bluesky'],
         'video' => ['data' => $clip['data'], 'mimeType' => 'video/webm'],
     ])->assertJson('result.isError', true);
     mcp_check($publisher->calls === 0, 'Creating a video draft published it');
@@ -235,14 +235,14 @@ try {
     ])->assertJson('result.isError', true)->assertJson('result.structuredContent.error.code', 'not_found');
 
     foreach ([
-        ['text' => 'missing id', 'platforms' => ['bluesky']],
+        ['text' => 'missing id', 'accounts' => ['bluesky']],
         [...$draft, 'requestId' => 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'],
         [...$draft, 'mode' => 'now'],
         [...$draft, 'scheduledAt' => 'tomorrow'],
-        [...$draft, 'platforms' => 'bluesky'],
-        [...$draft, 'platforms' => []],
-        [...$draft, 'platforms' => ['bluesky', 'bluesky']],
-        [...$draft, 'platforms' => ['missing']],
+        [...$draft, 'accounts' => 'bluesky'],
+        [...$draft, 'accounts' => []],
+        [...$draft, 'accounts' => ['bluesky', 'bluesky']],
+        [...$draft, 'accounts' => ['missing']],
         [...$draft, 'images' => [['path' => '/etc/passwd', 'alt' => 'x']]],
         [...$draft, 'images' => [['data' => base64_encode('invalid image'), 'alt' => 'x']]],
         [...$draft, 'text' => str_repeat('x', 3001)],
@@ -301,7 +301,7 @@ try {
     $edit = [
         'id' => $id,
         'text' => 'Edited draft',
-        'platforms' => ['bluesky'],
+        'accounts' => ['bluesky'],
         'images' => [
             ['data' => base64_encode($png), 'mimeType' => 'image/png', 'alt' => 'A dot'],
         ],
@@ -310,7 +310,7 @@ try {
     mcp_call($api, 'postslop_update_draft', [
         'id' => $id,
         'text' => 'oops',
-        'platforms' => ['bluesky'],
+        'accounts' => ['bluesky'],
     ])->assertJson('result.isError', true);
     mcp_call($api, 'postslop_schedule_post', [
         'id' => $id,

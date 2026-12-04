@@ -27,7 +27,9 @@ All use the same core. For MCP, call `postslop_accounts`, then `postslop_create_
 postslop accounts --json
 ```
 
-Use only platforms with `"available": true`. For the others, tell the user the `reason` (for example "Not connected. Run: postslop setup threads"); do not try to fix sessions yourself. Each platform gives `textLimit` (X 280, Bluesky 300, dev-null.sh 4000, LinkedIn 3000, Threads 500) and `maxImages` (4, or 3 for dev-null.sh). Write to the smallest limit among the destinations, or make one post per site.
+Each entry of `accounts` is one account; its `id` is `site:handle`, such as `x:yourname`. A site may hold several accounts, for example the user's own and a product's, and `groups` names sets of them, at most one per site. Use only accounts with `"available": true`. For the others, tell the user the `reason` (for example "Not connected. Run: postslop setup threads"); do not try to fix sessions yourself. Each account gives `textLimit` (X 280, Bluesky 300, dev-null.sh 4000, LinkedIn 3000, Threads 500) and `maxImages` (4, or 3 for dev-null.sh). Write to the smallest limit among the destinations, or make one post per site.
+
+**Post from the accounts the user means.** When a site has several accounts and the user has not said which, or which group, ask; never guess. Name accounts by ID (`--to=x:yourbrand`) or a group (`--group=yourbrand`).
 
 ### 2. Check the post without saving it
 
@@ -46,7 +48,7 @@ postslop post "Text" --to=x,bluesky --request-id=$ID --at="tomorrow 9am" --json 
 postslop post "Text" --to=x,bluesky --request-id=$ID --now --json                 # publish now, waits for the sites
 ```
 
-Leaving out `--to` sends to every account set up and turned on; name the sites explicitly.
+Leaving out `--to` sends to every account set up and turned on, and is refused once a site has several; always name the accounts or a group explicitly. `--group=NAME` posts to the group's accounts, and with `--to=x,threads` to its accounts on those sites.
 
 For text with quotes or newlines, and for images, send the whole post as JSON on standard input:
 
@@ -54,7 +56,7 @@ For text with quotes or newlines, and for images, send the whole post as JSON on
 postslop post --input=- --request-id=$ID --json <<'JSON'
 {
   "text": "Line one\n\nLine two",
-  "platforms": ["bluesky", "linkedin"],
+  "accounts": ["bluesky:yourname.bsky.social", "linkedin:yourname"],
   "images": [{"path": "/abs/path/shot.png", "alt": "What the image shows"}],
   "scheduledAt": null
 }
@@ -72,9 +74,10 @@ The post comes back as JSON:
   "id": "…",
   "status": "partial",
   "platforms": ["x", "bluesky"],
+  "accounts": ["x:yourname", "bluesky:yourname.bsky.social"],
   "results": [
-    {"platform": "x", "status": "published", "url": "https://x.com/…/status/…"},
-    {"platform": "bluesky", "status": "failed", "error": "Refresh this session and try again."}
+    {"platform": "x", "account": "x:yourname", "status": "published", "url": "https://x.com/…/status/…"},
+    {"platform": "bluesky", "account": "bluesky:yourname.bsky.social", "status": "failed", "error": "Refresh this session and try again."}
   ]
 }
 ```
@@ -112,7 +115,7 @@ Base URL and token come from the user (`POSTSLOP_TOKEN` in the server's `.env`).
 | Step | Request |
 | --- | --- |
 | Accounts | `GET /api/v1/accounts` (`?refresh=1` checks again) |
-| Draft | `POST /api/v1/posts` with `{"requestId", "text", "platforms", "mode": "draft"}` |
+| Draft | `POST /api/v1/posts` with `{"requestId", "text", "accounts", "mode": "draft"}`, or `"group"` instead of or beside `"accounts"` |
 | Schedule | the same with `"scheduledAt": "2026-10-22T02:00:00Z"` |
 | Publish now | the same with `"mode": "now"` |
 | Images | `"images": [{"mimeType": "image/png", "data": "<base64>", "alt": "…"}]` |

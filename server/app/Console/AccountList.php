@@ -20,11 +20,13 @@ final readonly class AccountList extends CliCommand
         return <<<'TEXT'
             Show the accounts, check one, turn one on or off, or remove it
             Usage: postslop accounts [--refresh] [--json]
-                   postslop accounts check|enable|disable|remove SITE [--json]
-            SITE is x, bluesky, dev-null, linkedin or threads. A turned-off account keeps its session but is not offered
-            or published to. Removing one deletes its session; its posts stay in the history.
-            Add or refresh an account with: postslop setup SITE
-            Check only one site's saved session with: postslop accounts check SITE
+                   postslop accounts check|enable|disable|remove ACCOUNT [--json]
+            ACCOUNT is a site and handle, such as x:yourname, or only the site (x, bluesky, dev-null, linkedin or
+            threads) while it holds one account. A turned-off account keeps its session but is not offered or
+            published to. Removing one deletes its session and takes it out of its groups; its posts stay in the
+            history.
+            Add an account, or refresh one, with: postslop setup SITE (a site may hold several accounts)
+            Check only one account's saved session with: postslop accounts check ACCOUNT
             Options:
               --refresh  Check every session again instead of using the last 30 seconds' result
             TEXT;
@@ -33,37 +35,42 @@ final readonly class AccountList extends CliCommand
     protected function run(Input $input, Output $output): int
     {
         $action = $input->argument(0);
-        $site = $input->argument(1);
-        if ($action !== null && $site === null) {
-            throw Failure::invalid(
-                'Name the site: postslop accounts ' . $action . ' x|bluesky|dev-null|linkedin|threads',
-            );
+        $account = $input->argument(1);
+        if ($action !== null && $account === null) {
+            throw Failure::invalid('Name the account: postslop accounts ' . $action . ' x:yourname');
         }
         $accounts = match ($action) {
             null => $input->flag('refresh') ? $this->publishing->refreshAccounts() : $this->publishing->accounts(),
-            'check' => ['platforms' => [$this->publishing->refreshAccount((string) $site)]],
-            'enable', 'disable' => $this->publishing->setEnabled((string) $site, $action === 'enable'),
-            'remove' => $this->publishing->removeAccount((string) $site),
-            default => throw Failure::invalid('Use: postslop accounts [check|enable|disable|remove SITE]'),
+            'check' => ['accounts' => [$this->publishing->refreshAccount((string) $account)]],
+            'enable', 'disable' => $this->publishing->setEnabled((string) $account, $action === 'enable'),
+            'remove' => $this->publishing->removeAccount((string) $account),
+            default => throw Failure::invalid('Use: postslop accounts [check|enable|disable|remove ACCOUNT]'),
         };
         if ($input->flag('json')) {
             $output->line(self::json($accounts));
             return self::OK;
         }
         $rows = [];
-        foreach ($accounts['platforms'] as $account) {
+        foreach ($accounts['accounts'] as $item) {
             $rows[] = [
-                $account['label'],
-                ($account['handle'] ?? null) !== null ? '@' . ltrim($account['handle'], '@') : '',
+                $item['id'],
+                ($item['handle'] ?? null) !== null ? '@' . ltrim($item['handle'], '@') : '',
                 match (true) {
-                    !$account['connected'] => 'not connected: postslop setup ' . $account['id'],
-                    !$account['enabled'] => 'off',
-                    $account['available'] => 'ready',
-                    default => $account['reason'] ?? 'unavailable',
+                    !$item['connected'] => 'not connected: postslop setup ' . $item['platform'],
+                    !$item['enabled'] => 'off',
+                    $item['available'] => 'ready',
+                    default => $item['reason'] ?? 'unavailable',
                 },
             ];
         }
-        $output->table($rows);
+        // A site without any account still shows how to add one.
+        foreach ($accounts['platforms'] ?? [] as $site) {
+            if ($site['accounts'] !== []) {
+                continue;
+            }
+            $rows[] = [$site['id'], '', 'not connected: postslop setup ' . $site['id']];
+        }
+        $output->table($rows === [] ? [['No accounts yet. Run: postslop setup']] : $rows);
         return self::OK;
     }
 }

@@ -77,7 +77,7 @@ try {
     [$code, $out] = $run([...$setup, '--check-only']);
     client_check($code === 0 && json_decode($out, true)['sent'] === false && $stats() === [], 'Check-only contacted a server');
     [$code, $out, $err] = $run([...$setup, ...$connection]);
-    client_check($code === 0 && json_decode($out, true)['platforms'][0]['available'], 'Import failed: ' . $err);
+    client_check($code === 0 && json_decode($out, true)['accounts'][0]['available'], 'Import failed: ' . $err);
     client_check($stats() === [['method' => 'GET', 'path' => '/api/v1/posts?limit=1'], ['method' => 'PUT', 'path' => '/api/v1/accounts/threads']], 'Import made unexpected requests');
     client_check(hash_file('sha256', $directory . '/cookies.sqlite') === $snapshot, 'Import changed the browser database');
     foreach (['unavailable' => 4, 'missing-status' => 2, 'wrong-handle' => 2] as $scenario => $expected) {
@@ -89,6 +89,10 @@ try {
         $reset($scenario);
         client_check($run([...$setup, ...$connection])[0] === 2 && count($stats()) === 1, 'Unsafe response was followed, retried, or accepted');
     }
+    // A server holding several Threads accounts answers with the imported one by its ID.
+    $reset('several');
+    [$code, $out] = $run([...$setup, ...$connection]);
+    client_check($code === 0 && json_decode($out, true)['accounts'][0]['id'] === 'threads:tester', 'Import read another account');
     $reset();
     client_check($run([...$setup, '--to=' . $url, '--token=wrong'])[0] === 2 && count($stats()) === 1, 'Invalid token imported a session');
     foreach (['http://example.com', 'https://user:password@example.com', 'https://example.com/?token=private', 'file:///tmp/example'] as $bad) {
@@ -96,8 +100,12 @@ try {
     }
     $reset();
     [$code, $out] = $run(['accounts', 'check', 'threads', '--json', ...$connection]);
-    client_check($code === 0 && json_decode($out, true)['platforms'][0]['id'] === 'threads', 'Single-account check failed');
+    client_check($code === 0 && json_decode($out, true)['accounts'][0]['id'] === 'threads', 'Single-account check failed');
     client_check($stats() === [['method' => 'POST', 'path' => '/api/v1/accounts/threads/check']], 'Single-account check fetched other accounts');
+    $reset();
+    [$code, $out] = $run(['accounts', 'check', 'Threads:Tester', '--json', ...$connection]);
+    client_check($code === 0 && json_decode($out, true)['accounts'][0]['id'] === 'threads:tester', 'Checking an account by ID failed');
+    client_check($run(['accounts', 'check', 'threads:', ...$connection])[0] === 2, 'An empty handle was accepted');
     foreach (['enable', 'disable', 'remove'] as $action) {
         client_check($run(['accounts', $action, 'threads', ...$connection])[0] === 0, 'Account action failed');
     }

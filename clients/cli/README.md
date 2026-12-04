@@ -14,6 +14,7 @@ cpx bangnokia/postslop setup dev-null --dev-null=YOUR_HANDLE
 cpx bangnokia/postslop setup threads --threads=YOUR_HANDLE --browser=firefox
 cpx bangnokia/postslop accounts
 cpx bangnokia/postslop accounts check threads
+cpx bangnokia/postslop accounts check x:yourbrand   # a site holding several accounts names one
 cpx bangnokia/postslop accounts disable threads
 cpx bangnokia/postslop accounts enable threads
 cpx bangnokia/postslop accounts remove threads

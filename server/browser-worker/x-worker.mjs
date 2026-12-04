@@ -73,12 +73,13 @@ function validateInput(input) {
   if (!isAbsolute(input.profilePath ?? '')) {
     throw new WorkerError('The X worker requires an absolute private profile path.');
   }
-  const testing = process.env.POSTSLOP_TEST_MODE === '1';
-  if (!testing && resolve(input.profilePath) !== join(appRoot, 'storage/browser/x')) {
-    throw new WorkerError('The X worker only uses Postslop’s private X browser profile.');
-  }
   if (!/^[A-Za-z0-9_]{1,15}$/.test(input.expectedHandle ?? '')) {
     throw new WorkerError('The expected X account is missing.');
+  }
+  const testing = process.env.POSTSLOP_TEST_MODE === '1';
+  // Each X account has its own profile, named after its handle.
+  if (!testing && resolve(input.profilePath) !== join(appRoot, 'storage/browser/x', input.expectedHandle.toLowerCase())) {
+    throw new WorkerError('The X worker only uses Postslop’s private X browser profile.');
   }
   let baseUrl = 'https://x.com';
   if (input.baseUrl !== undefined && input.baseUrl !== baseUrl) {

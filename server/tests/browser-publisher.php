@@ -77,6 +77,7 @@ chmod($workerPath, 0o600);
 $scenarioPath = $directory . '/scenario.json';
 $publisher = new XBrowserPublisher(
     $sessions,
+    'x:tester',
     $node,
     $workerPath,
     $directory . '/profile',
@@ -99,7 +100,7 @@ try {
         $received['operation'] === 'status'
         && $received['expectedHandle'] === 'tester'
         && $received['session'] === ['cookies' => []]
-        && $received['profilePath'] === $directory . '/profile'
+        && $received['profilePath'] === $directory . '/profile/tester'
         && $received['baseUrl'] === 'http://127.0.0.1:12345/x',
         'The worker did not receive its isolated session/profile configuration.',
     );
@@ -226,6 +227,7 @@ try {
     PrivateFiles::json($scenarioPath, ['mode' => 'hang']);
     $shortDeadline = new XBrowserPublisher(
         $sessions,
+        'x:tester',
         $node,
         $workerPath,
         $directory . '/profile',
@@ -260,6 +262,7 @@ try {
     }
     $missingNode = new XBrowserPublisher(
         $sessions,
+        'x:tester',
         $directory . '/missing-node',
         $workerPath,
         $directory . '/profile',

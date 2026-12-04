@@ -59,7 +59,7 @@ try {
     $state['cookies'][] = ['name' => 'scoped', 'value' => 'private', 'domain' => '.threads.com', 'path' => '/other', 'expires' => -1];
     $import = static fn(array $session) => $sessions->import(['threads' => ['handle' => 'tester', 'session' => $session]], 'test');
     $import($state);
-    $publisher = new ThreadsPublisher($http, $sessions);
+    $publisher = new ThreadsPublisher($http, $sessions, 'threads:tester');
     $core = $app->container->get(Publishing::class);
     $reset = static fn(string $scenario = '') => $http->post($url . '/__reset', json: ['scenario' => $scenario]);
     $stats = static fn(): array => $http->get($url . '/__stats')->json();
@@ -162,7 +162,7 @@ try {
     threads_check(!$consumer->runNext(['x']) && $consumer->runNext(['threads']), 'Threads did not use its own queue');
     $api->get('/api/v1/posts/' . $post['id'])->assertJson('status', 'published');
     $api->patch('/api/v1/accounts/threads', ['enabled' => false])->assertStatus(200);
-    threads_check(!in_array('threads', $core->defaultPlatforms(), true), 'Disabled Threads stayed selected');
+    threads_check(!in_array('threads:tester', $core->defaultAccounts(), true), 'Disabled Threads stayed selected');
     $blocked = $core->create(PostRequest::fromApi(['text' => 'Disabled', 'platforms' => ['threads']]));
     threads_check($blocked['status'] === 'failed' && $stats()['submissions'] === 1, 'Disabled account published');
     $api->patch('/api/v1/accounts/threads', ['enabled' => true])->assertStatus(200);
@@ -177,13 +177,13 @@ try {
         return json_decode($output, true, flags: JSON_THROW_ON_ERROR);
     };
     $checked = $command(['accounts', 'check', 'threads']);
-    threads_check(count($checked['platforms']) === 1 && $checked['platforms'][0]['available'], 'CLI did not check just Threads');
+    threads_check(count($checked['accounts']) === 1 && $checked['accounts'][0]['available'], 'CLI did not check just Threads');
     $draft = $command(['post', 'CLI draft', '--to=threads']);
     threads_check($draft['status'] === 'draft' && $stats()['submissions'] === 1, 'CLI published without --now');
     $sent = $command(['post', 'CLI synchronous publish', '--to=threads', '--now']);
     threads_check($sent['status'] === 'published' && $stats()['submissions'] === 2, 'CLI --now did not publish synchronously');
     $api->delete('/api/v1/accounts/threads')->assertStatus(200);
-    threads_check(!$sessions->summary('threads')['connected'], 'Removing Threads kept its session');
+    threads_check(!$sessions->summary('threads:tester')['connected'], 'Removing Threads kept its session');
     echo "Threads checks passed: account identity, cookies, text/images/alt text, limits, safe retries, uncertain outcomes, own queue, HTTP account management, CLI drafts, and single videos.\n";
 } finally {
     proc_terminate($fake);

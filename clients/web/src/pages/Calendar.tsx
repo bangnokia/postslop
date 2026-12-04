@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, inFlight, postTime, type Post } from "../api";
+import { api, destinationName, inFlight, postAccounts, postTime, type Post } from "../api";
 import { Icon } from "../components/icons";
 import { PageHeader, useShell } from "../shell";
 import { PlatformIcon, usePolling, usePostsChanged } from "../ui";
@@ -128,7 +128,7 @@ function Chip({ post, onOpen, compact = false }: { post: Post; onOpen: (id: stri
       type="button"
       className="cal-chip"
       data-status={post.status}
-      title={post.text}
+      title={[post.text, postAccounts(post).map(destinationName).join(", ")].filter(Boolean).join("\n\n")}
       onClick={(event) => {
         event.stopPropagation();
         onOpen(post.id);

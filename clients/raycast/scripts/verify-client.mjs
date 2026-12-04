@@ -24,18 +24,16 @@ const simulation = fakeSites;
 const client = fixtureClient();
 const status = await client.status();
 assert(status.publishingEnabled);
-assert(status.platforms.every((item) => item.available));
+assert(status.accounts.every((item) => item.available));
 assert.deepEqual(
-  Object.fromEntries(
-    status.platforms.map((item) => [item.id, item.handle.replace(/^@/, "")]),
-  ),
-  {
-    x: "tester",
-    bluesky: "tester.test",
-    "dev-null": "tester",
-    linkedin: "tester",
-    threads: "tester",
-  },
+  status.accounts.map((item) => item.id).sort(),
+  [
+    "bluesky:tester.test",
+    "dev-null:tester",
+    "linkedin:tester",
+    "threads:tester",
+    "x:tester",
+  ],
   "Refusing to send fixture posts to real accounts",
 );
 
@@ -85,7 +83,7 @@ const result = await client.publish(draft);
 validateResult(draft, result);
 assert(fullyPublished(result));
 const after = await counts();
-for (const id of draft.platforms) assert.equal(after[id], before[id] + 1);
+for (const id of draft.accounts) assert.equal(after[id], before[id] + 1);
 assert.deepEqual(await client.publish(store.load()), result);
 assert.deepEqual(await client.check(draft.requestId), result);
 assert.deepEqual(
@@ -104,9 +102,9 @@ validateResult(failed, partial);
 assert.equal(partial.status, "partial");
 store.save({ ...failed, result: partial });
 const retry = retryFailed(store.load());
-assert.deepEqual(retry.platforms, ["x"]);
+assert.deepEqual(retry.accounts, ["x:tester"]);
 assert.notEqual(retry.requestId, failed.requestId);
-assert.deepEqual(retry.previouslyPublished, ["bluesky"]);
+assert.deepEqual(retry.previouslyPublished, ["bluesky:tester.test"]);
 const beforeRetry = await counts();
 await client.publish(retry);
 assert.deepEqual(
@@ -138,13 +136,13 @@ assert.throws(() =>
   validateResult(draft, { ...result, results: result.results.slice(1) }),
 );
 
-store.savePlatforms(["bluesky"]);
-const cleared = newDraft(store.preferredPlatforms());
+store.saveAccounts(["bluesky:tester.test"]);
+const cleared = newDraft(store.preferredAccounts());
 store.save(cleared);
-store.removeImages([image, { ...image, path: source }]);
+store.removeAttachments([image, { ...image, path: source }]);
 assert.equal(store.load().text, "");
 assert.deepEqual(store.load().images, []);
-assert.deepEqual(store.load().platforms, ["bluesky"]);
+assert.deepEqual(store.load().accounts, ["bluesky:tester.test"]);
 assert.notEqual(store.load().requestId, draft.requestId);
 assert(!existsSync(image.path));
 assert(existsSync(source), "Source images must never be deleted");

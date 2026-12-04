@@ -49,23 +49,34 @@ final readonly class PostsApi
         return $this->publishing->importAccount($platform, $body['handle'] ?? null, $body['session'] ?? null, $source);
     }
 
-    public function changeAccount(string $platform, ServerRequestInterface $request): array
+    /** $account is an account's ID, such as x:yourname, or a site that holds one account. */
+    public function changeAccount(string $account, ServerRequestInterface $request): array
     {
         $enabled = self::body($request)['enabled'] ?? null;
         if (!is_bool($enabled)) {
             throw Failure::invalid('Send {"enabled": true} or {"enabled": false}.');
         }
-        return $this->publishing->setEnabled($platform, $enabled);
+        return $this->publishing->setEnabled($account, $enabled);
     }
 
-    public function removeAccount(string $platform): array
+    public function removeAccount(string $account): array
     {
-        return $this->publishing->removeAccount($platform);
+        return $this->publishing->removeAccount($account);
     }
 
-    public function checkAccount(string $platform): array
+    public function checkAccount(string $account): array
     {
-        return $this->publishing->refreshAccount($platform);
+        return $this->publishing->refreshAccount($account);
+    }
+
+    public function saveGroup(string $name, ServerRequestInterface $request): array
+    {
+        return $this->publishing->saveGroup($name, self::body($request)['accounts'] ?? null);
+    }
+
+    public function removeGroup(string $name): array
+    {
+        return $this->publishing->removeGroup($name);
     }
 
     public function index(ServerRequestInterface $request): array
@@ -95,7 +106,12 @@ final readonly class PostsApi
         ) {
             throw Failure::invalid('Use the next value of a previous page as before.');
         }
-        return $this->publishing->list($statuses, $limit, $before);
+        $account = $query['account'] ?? null;
+        $group = $query['group'] ?? null;
+        if ($account !== null && !is_string($account) || $group !== null && !is_string($group)) {
+            throw Failure::invalid('Filter by one account and one group.');
+        }
+        return $this->publishing->list($statuses, $limit, $before, $account, $group);
     }
 
     public function store(ServerRequestInterface $request): array

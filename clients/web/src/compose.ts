@@ -1,4 +1,4 @@
-import type { NewImage, NewVideo, Platform } from "./api";
+import type { AccountId, Accounts, NewImage, NewVideo, Platform } from "./api";
 
 // crypto.randomUUID() exists only on https or localhost, and Postslop may be opened over plain http on another machine.
 export function uuid(): string {
@@ -110,7 +110,8 @@ export interface LocalDraft {
   // Set when the composer edits a draft or scheduled post saved in Postslop.
   postId?: string;
   text: string;
-  platforms: Platform[];
+  // Account IDs, at most one per site. Until the accounts are known, a bare site from an older draft.
+  accounts: AccountId[];
   images: NewImage[];
   // Never together with images.
   video?: NewVideo;
@@ -127,8 +128,9 @@ const database = new Promise<IDBDatabase>((resolve, reject) => {
 database.catch(() => {});
 
 // A video's bytes are kept under their own key and written only when the video changes, so typing never
-// rewrites them; the draft itself keeps the video's type and description.
-type StoredDraft = Omit<LocalDraft, "video"> & { video?: Omit<NewVideo, "data"> };
+// rewrites them; the draft itself keeps the video's type and description. Drafts saved before a site could hold
+// several accounts name their sites as platforms.
+type StoredDraft = Omit<LocalDraft, "video" | "accounts"> & { video?: Omit<NewVideo, "data">; accounts?: AccountId[]; platforms?: Platform[] };
 let storedVideoData: string | undefined;
 
 function read<T>(db: IDBDatabase, key: string): Promise<T | undefined> {
@@ -143,7 +145,8 @@ export async function loadDraft(): Promise<LocalDraft | undefined> {
   const db = await database;
   const stored = await read<StoredDraft>(db, "current");
   if (!stored) return undefined;
-  const { video, ...draft } = stored;
+  const { video, platforms, accounts, ...rest } = stored;
+  const draft: LocalDraft = { ...rest, accounts: accounts ?? platforms ?? [] };
   if (!video) return draft;
   const data = await read<string>(db, "current-video");
   if (typeof data !== "string" || data === "") return draft;
@@ -180,8 +183,21 @@ export function saveDraft(draft: LocalDraft | null): Promise<void> {
   return chain;
 }
 
-export function blankDraft(platforms: Platform[]): LocalDraft {
-  return { requestId: uuid(), text: "", platforms, images: [], scheduledAt: "" };
+export function blankDraft(accounts: AccountId[]): LocalDraft {
+  return { requestId: uuid(), text: "", accounts, images: [], scheduledAt: "" };
+}
+
+/**
+ * Destinations as account IDs. A bare site, from a draft saved before a site could hold several accounts, becomes
+ * that site's only account; with several or none it is dropped, or kept as it is when keepBare is set.
+ */
+export function asAccounts(ids: AccountId[], listing: Accounts, keepBare = false): AccountId[] {
+  return ids.flatMap((id) => {
+    if (id.includes(":")) return [id];
+    const own = listing.accounts.filter((account) => account.platform === id);
+    if (own.length === 1) return [own[0].id];
+    return keepBare ? [id] : [];
+  });
 }
 
 /** A datetime-local value, which has no zone, read as this browser's local time. */

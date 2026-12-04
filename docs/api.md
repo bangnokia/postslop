@@ -21,12 +21,13 @@ A post is one piece of content for one or more destinations. Each destination ha
   "status": "partial",
   "text": "A short post",
   "platforms": ["bluesky", "dev-null", "x"],
+  "accounts": ["bluesky:example.test", "dev-null:example", "x:example"],
   "images": [{"id": "…", "mimeType": "image/jpeg", "width": 1200, "height": 800, "alt": "A useful description"}],
   "video": null,
   "results": [
-    {"platform": "bluesky", "status": "failed", "error": "Refresh this session and try again."},
-    {"platform": "dev-null", "status": "unknown", "error": "dev-null.sh did not confirm the post. Check your profile before posting again."},
-    {"platform": "x", "status": "published", "url": "https://x.com/example/status/123"}
+    {"platform": "bluesky", "account": "bluesky:example.test", "status": "failed", "error": "Refresh this session and try again."},
+    {"platform": "dev-null", "account": "dev-null:example", "status": "unknown", "error": "dev-null.sh did not confirm the post. Check your profile before posting again."},
+    {"platform": "x", "account": "x:example", "status": "published", "url": "https://x.com/example/status/123"}
   ],
   "scheduledAt": null,
   "publishedAt": "2026-10-20T09:00:04Z",
@@ -34,6 +35,8 @@ A post is one piece of content for one or more destinations. Each destination ha
   "updatedAt": "2026-10-20T09:00:04Z"
 }
 ```
+
+`platforms` lists the post's sites and `accounts` the account it goes to on each, in the same order. A post goes to each site once, from one account. An entry of `accounts` is a bare site, such as `"x"`, when the post was written while that site held one account or none; it is sent from the site's only account. Before a site gains a second account, every post naming only that site is made to name its existing account, so nothing is left to guess. Each result names its `account` once it is known.
 
 Times are UTC. A URL identifies an existing post on that site; it is never an instruction to send again. A dev-null.sh post that is saved counts as published, even while it awaits moderation. `results` is empty until the post is sent.
 
@@ -46,35 +49,54 @@ Times are UTC. A URL identifies an existing post on that site; it is never an in
 
 ## Accounts — `GET /api/v1/accounts`
 
-Postslop holds one account per site. Sign-in checks are cached per account for 30 seconds; `?refresh=1` checks them all again. Bluesky may refresh an expired access token with its saved refresh token. X is checked through the private background browser, which opens no window.
+A site may hold several accounts, such as your own X account and a product's. An account's `id` is its site and its handle in lowercase, `site:handle`, such as `x:example`. Sign-in checks are cached per account for 30 seconds; `?refresh=1` checks them all again. Bluesky may refresh an expired access token with its saved refresh token. X is checked through the private background browser, which opens no window; each X account has its own browser profile.
 
 ```json
 {
+  "accounts": [
+    {"id": "x:example", "platform": "x", "label": "X", "available": true, "handle": "example", "enabled": true, "connected": true, "importedAt": "2026-10-20T17:29:06Z", "source": "firefox", "checkedAt": "2026-10-20T17:30:00Z", "maxImages": 4, "textLimit": 280, "maxVideoSeconds": 140},
+    {"id": "x:exampleapp", "platform": "x", "label": "X", "available": true, "handle": "exampleapp", "enabled": true, "connected": true, "importedAt": "2026-12-04T08:00:00Z", "source": "firefox", "checkedAt": "2026-12-04T08:00:05Z", "maxImages": 4, "textLimit": 280, "maxVideoSeconds": 140},
+    {"id": "bluesky:example.test", "platform": "bluesky", "label": "Bluesky", "available": false, "handle": "example.test", "reason": "Turned off in Postslop.", "enabled": false, "connected": true, "importedAt": "2026-10-20T17:29:06Z", "source": "chrome", "checkedAt": null, "maxImages": 4, "textLimit": 300, "maxVideoSeconds": 180}
+  ],
   "platforms": [
-    {"id": "x", "label": "X", "available": true, "handle": "example", "enabled": true, "connected": true, "importedAt": "2026-10-20T17:29:06Z", "source": "firefox", "maxImages": 4, "textLimit": 280, "maxVideoSeconds": 140},
-    {"id": "bluesky", "label": "Bluesky", "available": false, "handle": "example.test", "reason": "Turned off in Postslop.", "enabled": false, "connected": true, "importedAt": "2026-10-20T17:29:06Z", "source": "chrome", "maxImages": 4, "textLimit": 300, "maxVideoSeconds": 180},
-    {"id": "dev-null", "label": "dev-null.sh", "available": false, "handle": null, "reason": "Not connected. Run: postslop setup dev-null", "enabled": true, "connected": false, "importedAt": null, "source": null, "maxImages": 3, "textLimit": 4000, "maxVideoSeconds": null}
+    {"id": "x", "label": "X", "accounts": ["x:example", "x:exampleapp"], "maxImages": 4, "textLimit": 280, "maxVideoSeconds": 140, "...": "and the status of x:exampleapp, imported last"},
+    {"id": "dev-null", "label": "dev-null.sh", "accounts": [], "available": false, "handle": null, "reason": "Not connected. Run: postslop setup dev-null", "enabled": true, "connected": false, "importedAt": null, "source": null, "checkedAt": null, "maxImages": 3, "textLimit": 4000, "maxVideoSeconds": null}
+  ],
+  "groups": [
+    {"name": "example-app", "accounts": ["x:exampleapp", "bluesky:example.test"]},
+    {"name": "personal", "accounts": ["x:example"]}
   ],
   "limits": {"maxImages": 4, "maxImageBytes": 5242880, "maxVideoBytes": 20971520},
   "publishingEnabled": true
 }
 ```
 
-Handles have no leading `@`. A platform can be unavailable even when session data exists; show `reason` and let the user pick other destinations. An optional `detail` holds technical information for diagnosing it, such as the background browser's own error, with secrets removed. `textLimit` is for counters; each publisher enforces its site's exact rule. `maxVideoSeconds` is the longest video the site takes from Postslop, or `null` when it takes none.
+`accounts` lists every account, by site and then by handle. Handles have no leading `@`. An account can be unavailable even when session data exists; show `reason` and let the user pick other destinations. An optional `detail` holds technical information for diagnosing it, such as the background browser's own error, with secrets removed. `textLimit` is for counters; each publisher enforces its site's exact rule. `maxVideoSeconds` is the longest video the site takes from Postslop, or `null` when it takes none.
+
+`platforms` lists every site, `x`, `bluesky`, `dev-null`, `linkedin` and `threads`, with its limits and its accounts' IDs. A site without accounts says how to add one. For clients written when a site held one account, a site also carries the status fields of its most recently imported account.
+
+`groups` lists the groups of accounts by name: a named set, at most one account per site, that a post can go to together.
 
 `connected` says a session is saved. `enabled` is false for an account turned off in Postslop: it keeps its session, is not checked, and a post still addressed to it fails for that site with nothing sent. Offer only accounts that are connected and enabled.
 
 `checkedAt` is the UTC time that account's check completed; it is unchanged when answering from cache, and null for missing or disabled accounts. `importedAt` and `source` describe the saved browser session, not proof that it is still accepted.
 
-`POST /api/v1/accounts/{site}/check` bypasses only that site's cache and returns a single account object. It never checks other accounts, even when their caches are empty or expired. It uses the same access token as the other API endpoints. Disabled and missing accounts are reported without contacting their sites.
+`POST /api/v1/accounts/{account}/check` bypasses only that account's cache and returns a single account object. It never checks other accounts, even when their caches are empty or expired. It uses the same access token as the other API endpoints. Disabled accounts are reported without contacting their sites.
 
 Each of these answers with the accounts, as `GET /api/v1/accounts?refresh=1` does:
 
-- `PATCH /api/v1/accounts/{site}` with `{"enabled": false}` turns an account off, `true` back on.
-- `DELETE /api/v1/accounts/{site}` forgets the account: its session and, for X, its background browser profile. Its posts stay.
-- `PUT /api/v1/accounts/{site}` with `{"handle": "example", "session": {"cookies": [...], "origins": [...]}, "source": "firefox"}` saves a session, turned on, and checks it signs in. `postslop setup --to=URL` sends this from the machine with the browser; clients do not build sessions themselves.
+- `PATCH /api/v1/accounts/{account}` with `{"enabled": false}` turns an account off, `true` back on.
+- `DELETE /api/v1/accounts/{account}` forgets the account: its session, its place in any group and, for X, its background browser profile. Its posts stay.
+- `PUT /api/v1/accounts/{site}` with `{"handle": "example", "session": {"cookies": [...], "origins": [...]}, "source": "firefox"}` saves the account signed in on that site, turned on, and checks it signs in. An account with another handle is added beside the site's others; the same handle replaces that account's session. `postslop setup --to=URL` sends this from the machine with the browser; clients do not build sessions themselves. Its new account's ID is `site:handle` in lowercase.
 
-`{site}` is `x`, `bluesky`, `dev-null`, `linkedin` or `threads`; another answers `404`.
+`{account}` is an account's ID, such as `x:example` (`x%3Aexample` when encoded), or a bare site, `x`, `bluesky`, `dev-null`, `linkedin` or `threads`, while that site holds one account; a bare site holding several is refused with 422, and an unknown account answers `404`. `{site}` is one of those sites.
+
+## Groups
+
+- `PUT /api/v1/groups/{name}` with `{"accounts": ["x:exampleapp", "bluesky:example.test"]}` creates the group or replaces its accounts, and answers `{"groups": [...]}`. A name is lowercase letters, numbers and hyphens, up to 40 characters, starting with a letter or number. A group holds one to five accounts, at most one per site; each must exist.
+- `DELETE /api/v1/groups/{name}` deletes the group and answers `{"groups": [...]}`. Its accounts and their posts stay.
+
+Removing an account takes it out of its groups.
 
 ## Write a post — `POST /api/v1/posts`
 
@@ -82,7 +104,7 @@ Each of these answers with the accounts, as `GET /api/v1/accounts?refresh=1` doe
 {
   "requestId": "00000000-0000-4000-8000-000000000001",
   "text": "A short post",
-  "platforms": ["x", "bluesky", "dev-null"],
+  "accounts": ["x:example", "bluesky:example.test", "dev-null:example"],
   "images": [{"mimeType": "image/jpeg", "data": "BASE64_IMAGE_BYTES", "alt": "A useful description"}],
   "mode": "now",
   "scheduledAt": null
@@ -91,7 +113,8 @@ Each of these answers with the accounts, as `GET /api/v1/accounts?refresh=1` doe
 
 - `requestId`: lowercase UUID, optional (one is made when left out). Reuse it when recovering from a lost response.
 - `text`: UTF-8, at most 3,000 characters; may be empty when images or a video are attached.
-- `platforms`: one to five distinct IDs of `x`, `bluesky`, `dev-null`, `linkedin`, `threads`.
+- `accounts`: where the post goes, at most one per site: accounts' IDs, such as `x:example`, or bare sites, such as `x`. A bare site means that site's only account; when the site holds several, the request is refused with 422 and names them. A bare site without any account is kept for a draft, and sent from the site's only account once it has one. `platforms` is the older name of this field and takes the same values; send one of the two.
+- `group`: optional, a group's name. With no `accounts`, the post goes to every account of the group; with `accounts`, a bare site means the group's account on that site. The post records the accounts, not the group, so changing the group later leaves it as it was.
 - `images`: at most four, three with dev-null.sh. Each JPEG, PNG or WebP is at most 5 MiB and 40 megapixels, and its declared type must match its bytes. Alt text is optional, at most 1,000 characters. Send images as they are: when a post is sent, Postslop shrinks an image that exceeds a site's own limit to a JPEG that fits that site (transparent backgrounds become white) and sends every other image unchanged. The stored post keeps the original. The limits, in `server/app/Core/Platforms.php`:
 
   | Site | Largest image | Source |
@@ -108,7 +131,7 @@ Returns the post. A publication that partly or wholly failed is still a 200: rea
 
 ## Read posts
 
-- `GET /api/v1/posts?status=failed,unknown&limit=20&before=…` lists posts newest first: `{"posts": [...], "next": "…"}`. Pass `next` as `before` for the following page; it is `null` on the last.
+- `GET /api/v1/posts?status=failed,unknown&limit=20&before=…` lists posts newest first: `{"posts": [...], "next": "…"}`. Pass `next` as `before` for the following page; it is `null` on the last. `account=x:example` keeps posts to that account, and `group=NAME` posts to any account of that group; together, either. A post naming only a site matches no account until that site gains a second account and the post is made to name the first.
 - `GET /api/v1/posts?from=…&to=…` lists the posts on a calendar between two times, soonest first: `{"posts": [...]}`. A post sits at its published time, else its scheduled time, else when it was last tried; drafts are left out. At most 62 days at a time.
 - `GET /api/v1/posts/{id}` returns one post.
 - `GET /api/v1/media/{id}` returns an attached image's bytes.

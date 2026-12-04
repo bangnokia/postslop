@@ -19,9 +19,11 @@ final readonly class PostList extends CliCommand
     {
         return <<<'TEXT'
             List posts, newest first
-            Usage: postslop posts [--status=LIST] [--limit=20] [--from=TIME --to=TIME] [--json]
+            Usage: postslop posts [--status=LIST] [--account=ACCOUNT] [--group=NAME] [--limit=20] [--from=TIME --to=TIME] [--json]
             Options:
               --status=LIST  draft, scheduled, queued, publishing, published, partial, failed or unknown, comma separated
+              --account=ID   Only posts to this account, such as x:yourname
+              --group=NAME   Only posts to the accounts of this group
               --limit=N      How many, from 1 to 100
               --from, --to   Posts published, scheduled or tried in this range, soonest first (as the calendar shows)
             TEXT;
@@ -45,7 +47,12 @@ final readonly class PostList extends CliCommand
         $page =
             $from !== null && $to !== null
                 ? ['posts' => $this->publishing->between(self::time($from), self::time($to))]
-                : $this->publishing->list($statuses, $limit);
+                : $this->publishing->list(
+                    $statuses,
+                    $limit,
+                    account: self::value($input, 'account'),
+                    group: self::value($input, 'group'),
+                );
         if ($input->flag('json')) {
             $output->line(self::json($page));
             return self::OK;

@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Core\Publishing;
 use App\PrivateFiles;
+use App\Social\Publisher;
 use App\Social\SessionStore;
 use Crab\App;
 use Crab\Contracts\Cache\Cache;
@@ -31,14 +32,21 @@ function test_app(string $directory): App
 
 function test_publishing(App $app, array $publishers, string $directory): Publishing
 {
-    // Each fake site counts as connected; the fakes never read the session.
+    // Each fake site without an account counts as connected as @fixture; the fakes never read the session.
     $sessions = $app->container->get(SessionStore::class);
+    $connected = array_map(\App\Core\Platforms::site(...), $sessions->ids());
     $sessions->import(array_map(
         static fn(): array => ['handle' => 'fixture', 'session' => ['cookies' => [], 'origins' => []]],
-        $publishers,
+        array_diff_key($publishers, array_flip($connected)),
     ), 'test');
     return new Publishing(
-        $publishers,
+        // A test's publisher stands for every account of its site.
+        array_map(
+            static fn(Publisher|\Closure $publisher): \Closure => $publisher instanceof \Closure
+                ? $publisher
+                : static fn(): Publisher => $publisher,
+            $publishers,
+        ),
         $app->container->get(Database::class),
         $app->container->get(Cache::class),
         $app->container->get(Queue::class),

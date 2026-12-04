@@ -53,6 +53,7 @@
             "@php server/tests/api.php",
             "@php server/tests/mcp.php",
             "@php server/tests/accounts.php",
+            "@php server/tests/groups.php",
             "@php server/tests/x-rejections.php",
             "@php server/tests/threads.php",
             "@php server/tests/bluesky.php",

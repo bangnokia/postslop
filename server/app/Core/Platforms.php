@@ -67,4 +67,41 @@ final class Platforms
     {
         return in_array('dev-null', $platforms, true) ? 3 : 4;
     }
+
+    /**
+     * An account's ID: its site and its handle, in lowercase, such as x:bangnokia. A site may hold several accounts.
+     */
+    public static function account(string $site, string $handle): string
+    {
+        return $site . ':' . strtolower(ltrim($handle, '@'));
+    }
+
+    /** Whether this is an account's ID, as account() makes it. */
+    public static function isAccount(string $value): bool
+    {
+        [$site, $handle] = [...explode(':', $value, 2), ''];
+        // A handle of only dots could name a parent folder where an account keeps files.
+        return (
+            in_array($site, self::IDS, true)
+            && preg_match('/^[a-z0-9._-]{1,100}$/D', $handle) === 1
+            && preg_match('/[a-z0-9]/', $handle) === 1
+        );
+    }
+
+    /** The site of an account's ID, or of a bare site such as "x". */
+    public static function site(string $destination): string
+    {
+        return explode(':', $destination, 2)[0];
+    }
+
+    /**
+     * The sites of these destinations, each an account's ID or a bare site, in their order.
+     *
+     * @param list<string> $destinations
+     * @return list<string>
+     */
+    public static function sites(array $destinations): array
+    {
+        return array_map(self::site(...), $destinations);
+    }
 }

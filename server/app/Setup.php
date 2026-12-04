@@ -9,6 +9,7 @@ use App\Jobs\PublishDuePosts;
 use App\Social\BlueskyPublisher;
 use App\Social\DevNullPublisher;
 use App\Social\LinkedInPublisher;
+use App\Social\Publisher;
 use App\Social\SessionStore;
 use App\Social\ThreadsPublisher;
 use App\Social\XBrowserPublisher;
@@ -40,23 +41,41 @@ final class Setup implements Plugin
             $http = $container->get(Client::class);
             $sessions = $container->get(SessionStore::class);
             $x = match (config('postslop.x_transport')) {
-                'browser' => new XBrowserPublisher(
+                'browser' => static fn(string $account): Publisher => new XBrowserPublisher(
                     $sessions,
+                    $account,
                     config('postslop.node_binary'),
                     config('postslop.x_browser_worker'),
                     config('postslop.x_browser_profile'),
                     baseUrl: config('postslop.x_url'),
                 ),
-                'http' => new XPublisher($http, $sessions),
+                'http' => static fn(string $account): Publisher => new XPublisher($http, $sessions, $account),
                 default => throw new \LogicException('POSTSLOP_X_TRANSPORT must be browser or http.'),
             };
+            // Each site makes a publisher for one of its accounts when that account is checked or sent from.
             return new Publishing(
                 [
                     'x' => $x,
-                    'bluesky' => new BlueskyPublisher($http, $sessions),
-                    'dev-null' => new DevNullPublisher($http, $sessions),
-                    'linkedin' => new LinkedInPublisher($http, $sessions),
-                    'threads' => new ThreadsPublisher($http, $sessions),
+                    'bluesky' => static fn(string $account): Publisher => new BlueskyPublisher(
+                        $http,
+                        $sessions,
+                        $account,
+                    ),
+                    'dev-null' => static fn(string $account): Publisher => new DevNullPublisher(
+                        $http,
+                        $sessions,
+                        $account,
+                    ),
+                    'linkedin' => static fn(string $account): Publisher => new LinkedInPublisher(
+                        $http,
+                        $sessions,
+                        $account,
+                    ),
+                    'threads' => static fn(string $account): Publisher => new ThreadsPublisher(
+                        $http,
+                        $sessions,
+                        $account,
+                    ),
                 ],
                 $container->get(Database::class),
                 $container->get(Cache::class),
@@ -64,7 +83,12 @@ final class Setup implements Plugin
                 config('postslop.lock_file'),
                 config('postslop.media_path'),
                 $sessions,
-                ['x' => config('postslop.x_browser_profile')],
+                [
+                    'x' => static fn(string $account): string => XBrowserPublisher::profile(
+                        config('postslop.x_browser_profile'),
+                        $account,
+                    ),
+                ],
             );
         });
         // `start` runs the schedule and the queue beside HTTP, as app.php lists their plugins.

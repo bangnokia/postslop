@@ -52,7 +52,7 @@ function App() {
         <main className="main">
           {section === "calendar" && <Calendar view={id === "week" ? "week" : "month"} />}
           {section === "compose" && <ComposePage key={id ?? "new"} editing={id} accounts={accounts} />}
-          {section === "posts" && <Posts filter={id === "filter" ? filter : undefined} />}
+          {section === "posts" && <Posts filter={id === "filter" ? filter : undefined} accounts={accounts} />}
           {section === "accounts" && <AccountsPage accounts={accounts} />}
         </main>
       </div>

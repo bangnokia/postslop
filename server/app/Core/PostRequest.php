@@ -18,23 +18,28 @@ final readonly class PostRequest
     // A video this size, sent as base64 in JSON and decoded, still fits a 128 MB PHP worker.
     public const int MAX_VIDEO_BYTES = 20_971_520;
     public const array MODES = ['now', 'draft', 'schedule'];
+    // A group's name, such as "personal" or "rebitplay".
+    public const string GROUP_NAME = '/^[a-z0-9][a-z0-9-]{0,39}$/D';
     private const array VIDEO_TYPES = ['video/mp4' => 'mp4', 'video/quicktime' => 'mov'];
 
     /**
-     * @param list<string> $platforms
+     * @param list<string> $destinations Each an account's ID, such as "x:bangnokia", or a bare site, such as "x",
+     *     which the core resolves to that site's account. Empty until the core expands the group.
      * @param list<ImageAttachment> $images
+     * @param ?string $group A group whose accounts the post goes to; a bare site picks the group's account there.
      */
     // A validated post keeps every part a publisher needs together.
     // @mago-expect lint:excessive-parameter-list
     public function __construct(
         public string $requestId,
         public string $text,
-        public array $platforms,
+        public array $destinations,
         public array $images,
         public string $fingerprint,
         public string $mode,
         public ?\DateTimeImmutable $scheduledAt,
         public ?VideoAttachment $video = null,
+        public ?string $group = null,
     ) {}
 
     /**
@@ -45,10 +50,32 @@ final readonly class PostRequest
         return new self(
             $this->requestId,
             $this->text,
-            $this->platforms,
+            $this->destinations,
             $this->images,
             $this->fingerprint,
             $mode,
+            $this->scheduledAt,
+            $this->video,
+            $this->group,
+        );
+    }
+
+    /**
+     * The same post going to these accounts, as the core resolved them, checked against their sites' limits.
+     *
+     * @param list<string> $destinations
+     */
+    public function to(array $destinations): self
+    {
+        self::sitesTake(Platforms::sites($destinations), count($this->images), $this->video);
+        sort($destinations);
+        return new self(
+            $this->requestId,
+            $this->text,
+            $destinations,
+            $this->images,
+            self::fingerprint($this->text, $destinations, $this->images, $this->video),
+            $this->mode,
             $this->scheduledAt,
             $this->video,
         );
@@ -116,7 +143,6 @@ final readonly class PostRequest
     {
         $requestId = $data['requestId'] ?? self::uuid();
         $text = $data['text'] ?? '';
-        $platforms = $data['platforms'] ?? null;
         $uploads = $data['images'] ?? [];
         $videoUpload = $data['video'] ?? null;
         // Agents fill an unused video field with empty data; that is no video, not a video beside images.
@@ -137,30 +163,24 @@ final readonly class PostRequest
         if (!is_string($text) || !mb_check_encoding($text, 'UTF-8') || mb_strlen($text) > 3000) {
             throw Failure::invalid('Post text must contain at most 3,000 characters.');
         }
-        if (
-            !is_array($platforms)
-            || !array_is_list($platforms)
-            || $platforms === []
-            || count($platforms) > count(Platforms::IDS)
-        ) {
+        $group = $data['group'] ?? null;
+        if ($group !== null && (!is_string($group) || preg_match(self::GROUP_NAME, $group) !== 1)) {
+            throw Failure::invalid('Name the group in lowercase letters, numbers and hyphens.');
+        }
+        $destinations = self::destinations($data);
+        if ($destinations === [] && $group === null) {
             throw Failure::invalid('Select at least one destination.');
         }
-        foreach ($platforms as $platform) {
-            if (!in_array($platform, Platforms::IDS, true)) {
-                throw Failure::invalid('Unknown publishing destination.');
-            }
-        }
-        if (count(array_unique($platforms)) !== count($platforms)) {
-            throw Failure::invalid('Choose each destination only once.');
-        }
+        $sites = Platforms::sites($destinations);
         if (!in_array($mode, self::MODES, true)) {
             throw Failure::invalid('The mode must be now, draft, or schedule.');
         }
         $scheduledAt = self::scheduledAt($mode, $data['scheduledAt'] ?? null);
-        $limit = Platforms::maxImages($platforms);
-        if (!is_array($uploads) || !array_is_list($uploads) || count($uploads) > $limit) {
-            throw Failure::invalid('These destinations allow at most ' . $limit . ' images.');
+        if (!is_array($uploads) || !array_is_list($uploads)) {
+            throw Failure::invalid('Send the images as a list.');
         }
+        // Until a group is expanded its sites are unknown; their own limits are checked then.
+        self::sitesTake($sites, count($uploads), null);
         if ($videoUpload !== null && !is_array($videoUpload)) {
             throw Failure::invalid('The video must be an object.');
         }
@@ -170,6 +190,10 @@ final readonly class PostRequest
         if (trim($text) === '' && $uploads === [] && $videoUpload === null) {
             throw Failure::invalid('Write something or attach an image or a video.');
         }
+        // Destinations are checked before the bytes are read, so a refused video costs nothing.
+        if ($videoUpload !== null) {
+            self::takeVideos($sites);
+        }
         $images = [];
         foreach ($uploads as $upload) {
             if (!is_array($upload)) {
@@ -177,11 +201,133 @@ final readonly class PostRequest
             }
             $images[] = self::image($read($upload, 'image'), $upload, count($images) + 1);
         }
-        $video = $videoUpload === null ? null : self::video($read, $videoUpload, $platforms);
-        sort($platforms);
+        $video = $videoUpload === null ? null : self::video($read, $videoUpload);
+        self::sitesTake($sites, count($images), $video);
+        sort($destinations);
+        return new self(
+            $requestId,
+            $text,
+            $destinations,
+            $images,
+            self::fingerprint($text, $destinations, $images, $video),
+            $mode,
+            $scheduledAt,
+            $video,
+            $group,
+        );
+    }
+
+    /**
+     * Where the post goes, as accounts or platforms lists it: accounts' IDs or bare sites, at most one per site. None
+     * leaves it to a group.
+     *
+     * @return list<string>
+     */
+    private static function destinations(array $data): array
+    {
+        if (array_key_exists('accounts', $data) && array_key_exists('platforms', $data)) {
+            throw Failure::invalid('Send the destinations as accounts or as platforms, not both.');
+        }
+        $destinations = $data['accounts'] ?? $data['platforms'] ?? [];
+        if (!is_array($destinations) || !array_is_list($destinations)) {
+            throw Failure::invalid('Select at least one destination.');
+        }
+        $normalized = [];
+        foreach ($destinations as $destination) {
+            if (!is_string($destination)) {
+                throw Failure::invalid('Unknown publishing destination.');
+            }
+            // Sites and handles are named in any case.
+            $destination = strtolower($destination);
+            $site = Platforms::site($destination);
+            $account = $destination === $site
+                ? $site
+                : Platforms::account($site, substr($destination, strlen($site) + 1));
+            if (!in_array($account, Platforms::IDS, true) && !Platforms::isAccount($account)) {
+                throw Failure::invalid(
+                    'Unknown publishing destination. Name a site, such as x, or an account, such as x:yourname.',
+                );
+            }
+            $normalized[] = $account;
+        }
+        if (count(array_unique(Platforms::sites($normalized))) !== count($normalized)) {
+            throw Failure::invalid('Choose one account per site: a post goes to each site once.');
+        }
+        return $normalized;
+    }
+
+    /**
+     * Checks these sites take this many images, or this video. No sites, while a group is not expanded, take any.
+     *
+     * @param list<string> $sites
+     */
+    private static function sitesTake(array $sites, int $images, ?VideoAttachment $video): void
+    {
+        $limit = $sites === [] ? self::MAX_IMAGES : Platforms::maxImages($sites);
+        if ($images > $limit) {
+            throw Failure::invalid('These destinations allow at most ' . $limit . ' images.');
+        }
+        if ($video === null || $sites === []) {
+            return;
+        }
+        $seconds = self::takeVideos($sites);
+        $shortest = max([
+            0,
+            ...array_map(static fn(string $site): int => Platforms::VIDEO_MIN_SECONDS[$site] ?? 0, $sites),
+        ]);
+        if ($video->milliseconds < ($shortest * 1000)) {
+            throw Failure::invalid(
+                'These destinations take videos of at least ' . self::clock($shortest) . '; this one is shorter.',
+            );
+        }
+        if ($video->milliseconds > ($seconds * 1000)) {
+            throw Failure::invalid(
+                'These destinations take videos up to '
+                . self::clock($seconds)
+                . '; this one runs '
+                . self::clock(intdiv($video->milliseconds + 999, 1000))
+                . '.',
+            );
+        }
+    }
+
+    /**
+     * The longest video all these sites take, refusing when one of them takes none.
+     *
+     * @param list<string> $sites
+     */
+    private static function takeVideos(array $sites): int
+    {
+        if ($sites === []) {
+            return PHP_INT_MAX;
+        }
+        $seconds = Platforms::videoSeconds($sites);
+        if ($seconds === null) {
+            $without = array_unique(array_filter(
+                $sites,
+                static fn(string $site): bool => !array_key_exists($site, Platforms::VIDEO_SECONDS),
+            ));
+            throw Failure::invalid(
+                implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $without))
+                    . ' cannot take videos from Postslop yet. Remove the video or those destinations.',
+            );
+        }
+        return $seconds;
+    }
+
+    /**
+     * @param list<string> $destinations Sorted.
+     * @param list<ImageAttachment> $images
+     */
+    private static function fingerprint(
+        string $text,
+        array $destinations,
+        array $images,
+        ?VideoAttachment $video,
+    ): string {
         $parts = [
             $text,
-            $platforms,
+            $destinations,
             array_map(static fn(ImageAttachment $image): array => [
                 hash('sha256', $image->bytes),
                 $image->alt,
@@ -191,28 +337,14 @@ final readonly class PostRequest
         if ($video !== null) {
             $parts[] = ['video', hash('sha256', $video->bytes), $video->alt];
         }
-        $fingerprint = hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
-        return new self($requestId, $text, $platforms, $images, $fingerprint, $mode, $scheduledAt, $video);
+        return hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
     }
 
     /**
      * @param \Closure(array, string): string $read
-     * @param list<string> $platforms
      */
-    private static function video(\Closure $read, array $upload, array $platforms): VideoAttachment
+    private static function video(\Closure $read, array $upload): VideoAttachment
     {
-        // Destinations are checked before the bytes are read, so a refused video costs nothing.
-        $seconds = Platforms::videoSeconds($platforms);
-        if ($seconds === null) {
-            $without = array_filter(
-                $platforms,
-                static fn(string $platform): bool => !array_key_exists($platform, Platforms::VIDEO_SECONDS),
-            );
-            throw Failure::invalid(
-                implode(', ', array_map(static fn(string $platform): string => Platforms::LABELS[$platform], $without))
-                    . ' cannot take videos from Postslop yet. Remove the video or those destinations.',
-            );
-        }
         $bytes = $read($upload, 'video');
         $alt = $upload['alt'] ?? '';
         if ($bytes === '' || strlen($bytes) > self::MAX_VIDEO_BYTES) {
@@ -231,24 +363,6 @@ final readonly class PostRequest
         $info = VideoFile::inspect($bytes);
         if ($info === null) {
             throw Failure::invalid('Postslop could not read the video track. Export the video again as MP4.');
-        }
-        $shortest = max([
-            0,
-            ...array_map(static fn(string $platform): int => Platforms::VIDEO_MIN_SECONDS[$platform] ?? 0, $platforms),
-        ]);
-        if ($info['milliseconds'] < ($shortest * 1000)) {
-            throw Failure::invalid(
-                'These destinations take videos of at least ' . self::clock($shortest) . '; this one is shorter.',
-            );
-        }
-        if ($info['milliseconds'] > ($seconds * 1000)) {
-            throw Failure::invalid(
-                'These destinations take videos up to '
-                . self::clock($seconds)
-                . '; this one runs '
-                . self::clock(intdiv($info['milliseconds'] + 999, 1000))
-                . '.',
-            );
         }
         return new VideoAttachment(
             'postslop-video.' . self::VIDEO_TYPES[$mime],

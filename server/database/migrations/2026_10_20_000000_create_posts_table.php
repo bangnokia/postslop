@@ -14,6 +14,8 @@ return new class implements Migration {
             $table->string('id', 36);
             $table->primary(['id']);
             $table->text('text');
+            // Where the post goes: an account's ID per site, such as "x:bangnokia", or a bare site, such as "x",
+            // for a site that had no account when the post was written; it is sent from that site's only account.
             $table->json('platforms');
             $table->string('fingerprint', 64);
             $table->string('status', 16)->index();

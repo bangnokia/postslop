@@ -61,6 +61,7 @@ final readonly class ThreadsPublisher implements Publisher
     public function __construct(
         private Client $http,
         private SessionStore $sessions,
+        private string $account,
     ) {}
 
     public function status(): array
@@ -210,14 +211,14 @@ final readonly class ThreadsPublisher implements Publisher
 
     private function connect(): array
     {
-        $state = $this->sessions->read('threads');
+        $state = $this->sessions->read($this->account);
         $cookies = $this->cookies($state);
         foreach (['sessionid', 'csrftoken', 'ds_user_id'] as $required) {
             if (($cookies[$required] ?? '') === '') {
                 throw new RemoteSessionFailure('Import your signed-in threads.com browser session to connect.');
             }
         }
-        $expected = ltrim($this->sessions->expectedHandle('threads') ?? '', '@');
+        $expected = ltrim($this->sessions->expectedHandle($this->account) ?? '', '@');
         if (preg_match('/^[A-Za-z0-9._]{1,30}$/D', $expected) !== 1 || !ctype_digit($cookies['ds_user_id'])) {
             throw new RemoteSessionFailure('Import the intended Threads account and its handle again.');
         }

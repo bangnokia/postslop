@@ -64,7 +64,7 @@ try {
                 ]],
             ]),
         ], redirects: 0);
-        $publisher = new XPublisher($http, $sessions);
+        $publisher = new XPublisher($http, $sessions, 'x:tester');
         $result = $publisher->publish('fixture-only', 'A fixture post that never reaches X.', []);
         x_check($result['status'] === $expected, "HTTP {$httpStatus}/{$errorCode} had the wrong outcome");
         x_check(count($http->sent('POST *')) === 1, "HTTP {$httpStatus}/{$errorCode} retried the submission");

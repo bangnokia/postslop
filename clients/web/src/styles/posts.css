@@ -85,6 +85,7 @@
 
 .post-card-foot {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding-top: var(--space-3);
   border-top: 1px solid var(--border);
@@ -94,11 +95,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
+  gap: 4px;
+  min-width: 26px;
   height: 26px;
+  padding: 0 5px;
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   background: var(--surface);
+}
+
+.platform-chip-handle {
+  max-width: 140px;
+  overflow: hidden;
+  padding-right: 3px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .platform-chip[data-state="published"] {
@@ -216,9 +229,20 @@
 }
 
 .result-name {
-  width: 80px;
+  display: grid;
+  width: 120px;
+  min-width: 0;
   flex-shrink: 0;
   font-weight: 600;
+}
+
+.result-handle {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .result-detail {
@@ -238,7 +262,26 @@
   color: var(--progress-fg);
 }
 
+.toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.posts-scope .input {
+  width: auto;
+  max-width: 240px;
+}
+
 @media (max-width: 600px) {
+  .toolbar-end,
+  .posts-scope,
+  .posts-scope .input {
+    width: 100%;
+    max-width: none;
+  }
+
   .filter-tabs {
     width: 100%;
     overflow-x: auto;

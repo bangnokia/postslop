@@ -24,9 +24,9 @@
 - Keep the Raycast UI responsive: hand publishing to a background command, close the composer after handoff, and show brief completion HUD/toast feedback instead of requiring users to wait in Raycast.
 - Use the working native Raycast form with an attachment list below the textarea; image previews are not required in Raycast. Keep image thumbnails in the web composer.
 - Always open Raycast Postslop on a fresh New Post form by default; preserve earlier drafts and results in Saved Posts, including posts still publishing in the background.
-- Hold one account per site. Manage accounts through the core (turn on/off, remove, import); a remote Postslop receives sessions pushed from the user's computer with `postslop setup --to=URL`, never sent elsewhere.
+- A site may hold several accounts, each identified as `site:handle` (lowercase), organized in named groups (such as personal and a brand) of at most one account per site. A post goes to each site once, from one account, and records its accounts, not its group. Never guess between a site's accounts: a bare site means its only account, otherwise callers name an account or a group. Manage accounts and groups through the core (turn on/off, remove, import); a remote Postslop receives sessions pushed from the user's computer with `postslop setup --to=URL`, never sent elsewhere.
 - Give each account its own refresh button and check through the core without contacting other sites; show the failure context and when it was checked.
-- Keep session values private, local, and uncommitted; store every account's handle and session in the one file `server/storage/sessions.json`, readable only by the user; the X background browser receives its cookies from Postslop and keeps only its profile folder.
+- Keep session values private, local, and uncommitted; store every account's handle and session in the one file `server/storage/sessions.json`, readable only by the user; each X account's background browser receives its cookies from Postslop and keeps only its own profile folder.
 - Never commit or push keys, credentials, tokens, session data, or other secrets; audit staged files before committing and pushing.
 - Verify that credentials match the intended account and that sign-in succeeds before sharing credentials or submitting them for review.
 - Never write or run tests for database seeders.

@@ -21,10 +21,16 @@ const server = createServer(async (req, res) => {
     if (req.headers['content-type'] !== 'application/json') return send(res, 415, {});
   }
   if (url.pathname === '/api/v1/accounts/threads/check') return send(res, 200, account());
+  if (url.pathname === '/api/v1/accounts/threads%3Atester/check') return send(res, 200, account('threads:tester'));
   if (url.pathname === '/api/v1/accounts/threads' && req.method === 'PUT') {
     const input = JSON.parse(raw);
     if (input.handle !== 'tester' || input.source !== 'firefox' || input.session.cookies.length !== 3
       || !input.session.cookies.some(c => c.name === 'sessionid' && c.value === 'fixture-client-secret')) return send(res, 422, {});
+    // A server where a site holds several accounts lists them by ID; its site entry shows another account here.
+    if (scenario === 'several') {
+      return send(res, 200, { accounts: [{ ...account('threads:other'), handle: 'other' }, account('threads:tester')],
+        platforms: [{ ...account(), handle: 'other' }] });
+    }
     return send(res, 200, { platforms: [scenario === 'missing-status' ? { id: 'x' } : { ...account(), ...(scenario === 'wrong-handle' ? { handle: 'someone_else' } : {}) }] });
   }
   if (url.pathname === '/api/v1/accounts/threads' && ['PATCH', 'DELETE'].includes(req.method)) return send(res, 200, { platforms: [account()] });

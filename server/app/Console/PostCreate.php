@@ -12,7 +12,7 @@ use Crab\Contracts\Console\Input;
 use Crab\Contracts\Console\Output;
 
 // Reading a post from flags, a file or standard input is a set of explicit guards.
-// @mago-expect lint:cyclomatic-complexity
+// @mago-expect lint:cyclomatic-complexity,kan-defect
 final readonly class PostCreate extends CliCommand
 {
     public function __construct(
@@ -23,16 +23,20 @@ final readonly class PostCreate extends CliCommand
     {
         return <<<'TEXT'
             Write a post: saved as a draft unless --now or --at says otherwise
-            Usage: postslop post "Text" [--to=x,bluesky,dev-null,linkedin,threads] [--image=a.png,b.png | --video=clip.mp4] [--now | --at=TIME]
+            Usage: postslop post "Text" [--to=x,bluesky,dev-null,linkedin,threads] [--group=NAME] [--image=a.png,b.png | --video=clip.mp4] [--now | --at=TIME]
             Options:
-              --to=LIST          Destinations, comma separated (default: every account set up and turned on)
+              --to=LIST          Destinations, comma separated: accounts, such as x:yourname, or sites, such as x,
+                                 for a site's only account or, with --group, the group's account there
+                                 (default: the group's accounts, or every account set up and turned on while
+                                 no site has several)
+              --group=NAME       Post to this group's accounts; see postslop groups
               --image=LIST       JPEG, PNG or WebP files of at most 5 MiB, comma separated
               --video=FILE       One MP4 or MOV video of at most 20 MiB, instead of images (X, Bluesky, LinkedIn)
               --now              Publish immediately
               --at=TIME          Schedule: "2026-10-21 09:00", "tomorrow 9am" or "+2 hours", local time
               --request-id=UUID  Make the command safe to repeat: the same ID never posts twice
               --input=FILE       Read the whole post as JSON from FILE, or - for standard input:
-                                 {"text", "platforms", "images": [{"path", "alt"}], "video": {"path", "alt"}, "scheduledAt"}
+                                 {"text", "accounts", "group", "images": [{"path", "alt"}], "video": {"path", "alt"}, "scheduledAt"}
               --dry-run          Check the post and the accounts without saving or sending anything
               --json             Print the post as JSON
             Text "-" reads the text from standard input.
@@ -53,6 +57,10 @@ final readonly class PostCreate extends CliCommand
     {
         $source = self::value($input, 'input');
         $data = $source === null ? $this->fromFlags($input) : self::fromJson($source);
+        $group = self::value($input, 'group');
+        if ($group !== null) {
+            $data['group'] = $group;
+        }
         $requestId = self::value($input, 'request-id');
         if ($requestId !== null) {
             $data['requestId'] = $requestId;
@@ -93,9 +101,12 @@ final readonly class PostCreate extends CliCommand
         $video = self::value($input, 'video');
         return [
             'text' => $text === '-' ? rtrim((string) stream_get_contents(STDIN), "\n") : $text,
-            'platforms' => $to === null
-                ? $this->publishing->defaultPlatforms()
-                : array_values(array_filter(array_map('trim', explode(',', $to)))),
+            'accounts' => match (true) {
+                $to !== null => array_values(array_filter(array_map('trim', explode(',', $to)))),
+                // A group names its own accounts.
+                self::value($input, 'group') !== null => [],
+                default => $this->publishing->defaultAccounts(),
+            },
             'images' => $images === null
                 ? []
                 : array_map(static fn(string $path): array => ['path' => trim($path)], explode(',', $images)),
@@ -105,22 +116,25 @@ final readonly class PostCreate extends CliCommand
 
     private function dryRun(Input $input, Output $output, PostRequest $request): int
     {
-        $accounts = array_column($this->publishing->accounts()['platforms'], null, 'id');
+        $request = $this->publishing->resolve($request);
+        $accounts = array_column($this->publishing->accounts()['accounts'], null, 'id');
         $problems = [];
-        foreach ($request->platforms as $platform) {
-            $account = $accounts[$platform] ?? null;
+        foreach ($request->destinations as $destination) {
+            $account = $accounts[$destination] ?? null;
             if (!($account['available'] ?? false)) {
-                $problems[] = $platform . ': ' . ($account['reason'] ?? 'Session unavailable.');
+                $problems[] =
+                    $destination . ': ' . ($account['reason'] ?? 'Not connected. Run: postslop setup ' . $destination);
             }
-            $limit = Platforms::TEXT_LIMITS[$platform];
+            $limit = Platforms::TEXT_LIMITS[Platforms::site($destination)];
             if (preg_match_all('/\X/u', $request->text) > $limit) {
-                $problems[] = $platform . ': longer than ' . $limit . ' characters.';
+                $problems[] = $destination . ': longer than ' . $limit . ' characters.';
             }
         }
         $report = [
             'ok' => $problems === [],
             'mode' => $request->mode,
-            'platforms' => $request->platforms,
+            'platforms' => Platforms::sites($request->destinations),
+            'accounts' => $request->destinations,
             'images' => count($request->images),
             'video' => $request->video === null
                 ? null
@@ -139,7 +153,7 @@ final readonly class PostCreate extends CliCommand
         }
         $output->line(
             $problems === []
-                ? 'Ready to ' . $request->mode . ' to ' . implode(', ', $request->platforms) . '.'
+                ? 'Ready to ' . $request->mode . ' to ' . implode(', ', $request->destinations) . '.'
                 : 'Not ready:',
         );
         foreach ($problems as $problem) {

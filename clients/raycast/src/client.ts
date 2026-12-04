@@ -4,23 +4,57 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Draft, Platform, PostResult } from "./draft";
 
+// One account on a site; a site may hold several.
+export interface Account {
+  // Its site and handle in lowercase, such as "x:bangnokia".
+  id: string;
+  platform: Platform;
+  label: string;
+  handle?: string | null;
+  available: boolean;
+  reason?: string;
+  // Set up and turned on in Postslop.
+  connected: boolean;
+  enabled: boolean;
+}
+
 export interface ServerStatus {
   publishingEnabled: boolean;
   // Older servers leave out the video limit.
   limits?: { maxImages?: number; maxVideoBytes?: number };
+  accounts: Account[];
+  // Each site's limits and its accounts' IDs.
   platforms: {
     id: Platform;
     label: string;
-    available: boolean;
-    // Set up and turned on in Postslop; older servers leave these out.
-    connected?: boolean;
-    enabled?: boolean;
-    handle?: string;
+    accounts: string[];
+    // Why a site without accounts has none.
     reason?: string;
     maxImages?: number;
     // The longest video this site takes, in seconds; null when it takes no videos.
     maxVideoSeconds?: number | null;
   }[];
+  // Named sets of accounts, at most one per site.
+  groups: { name: string; accounts: string[] }[];
+}
+
+// The account a destination names: its own, or a bare site's only account.
+export function accountFor(
+  status: ServerStatus,
+  destination: string,
+): Account | undefined {
+  const matches = status.accounts.filter(
+    (account) => account.id === destination || account.platform === destination,
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function listing(status: ServerStatus): ServerStatus {
+  if (!Array.isArray(status.accounts) || !Array.isArray(status.groups))
+    throw new Error(
+      "This Postslop predates accounts and groups. Update it to publish from Raycast.",
+    );
+  return status;
 }
 
 interface Post {
@@ -120,8 +154,8 @@ export class PostslopClient implements Postslop {
     return data;
   }
 
-  status(): Promise<ServerStatus> {
-    return this.run<ServerStatus>(["accounts"]);
+  async status(): Promise<ServerStatus> {
+    return listing(await this.run<ServerStatus>(["accounts"]));
   }
 
   async publish(draft: Draft): Promise<PostResult> {
@@ -129,7 +163,7 @@ export class PostslopClient implements Postslop {
       await this.run<Post>(["post", "--input=-", "--now"], {
         requestId: draft.requestId,
         text: draft.text,
-        platforms: draft.platforms,
+        accounts: draft.accounts,
         images: draft.images.map((image) => ({
           path: image.path,
           alt: image.alt,
@@ -192,8 +226,8 @@ export class ApiClient implements Postslop {
     return data as T;
   }
 
-  status(): Promise<ServerStatus> {
-    return this.call<ServerStatus>("GET", "/accounts");
+  async status(): Promise<ServerStatus> {
+    return listing(await this.call<ServerStatus>("GET", "/accounts"));
   }
 
   async publish(draft: Draft): Promise<PostResult> {
@@ -216,7 +250,7 @@ export class ApiClient implements Postslop {
       {
         requestId: draft.requestId,
         text: draft.text,
-        platforms: draft.platforms,
+        accounts: draft.accounts,
         images,
         ...(video ? { video } : {}),
         mode: "now",

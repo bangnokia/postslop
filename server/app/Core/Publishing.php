@@ -37,9 +37,10 @@ final readonly class Publishing
     ];
 
     /**
-     * @param array<string, Publisher> $publishers
-     * @param array<string, string> $localData Folders an account keeps besides its session, such as X's browser
-     *     profile, removed with it.
+     * @param array<string, \Closure(string): Publisher> $publishers Each site's publisher for one of its accounts,
+     *     by the account's ID.
+     * @param array<string, \Closure(string): string> $localData The folder an account of a site keeps besides its
+     *     session, such as an X account's browser profile, removed with it.
      */
     // The core is built once, from every service it uses.
     // @mago-expect lint:excessive-parameter-list
@@ -59,24 +60,40 @@ final readonly class Publishing
      */
     public function refreshAccounts(): array
     {
-        foreach (array_keys($this->publishers) as $platform) {
-            $this->cache->delete(self::ACCOUNTS . '.' . $platform);
+        foreach ($this->sessions->ids() as $account) {
+            $this->cache->delete(self::cacheKey($account));
         }
         return $this->accounts();
     }
 
-    /** Checks only this site's session, even when no other account has been cached. */
-    public function refreshAccount(string $platform): array
+    /** Checks only this account's session, even when no other account has been cached. */
+    public function refreshAccount(string $account): array
     {
-        self::platform($platform);
-        $this->cache->delete(self::ACCOUNTS . '.' . $platform);
-        return $this->account($platform);
+        $account = $this->accountId($account);
+        $this->cache->delete(self::cacheKey($account));
+        return $this->account($account);
     }
 
+    /**
+     * Every account and its status; each site with its limits; and the groups. A site also carries the status of its
+     * most recently imported account, as clients written when a site held one account read it.
+     */
     public function accounts(): array
     {
+        $accounts = array_map(
+            $this->account(...),
+            array_values(array_filter($this->sessions->ids(), fn(string $id): bool => array_key_exists(
+                Platforms::site($id),
+                $this->publishers,
+            ))),
+        );
         return [
-            'platforms' => array_map($this->account(...), array_keys($this->publishers)),
+            'accounts' => $accounts,
+            'platforms' => array_map(static fn(string $site): array => self::site(
+                $site,
+                $accounts,
+            ), array_keys($this->publishers)),
+            'groups' => $this->groups(),
             'limits' => [
                 'maxImages' => PostRequest::MAX_IMAGES,
                 'maxImageBytes' => PostRequest::MAX_IMAGE_BYTES,
@@ -89,39 +106,35 @@ final readonly class Publishing
     private function account(string $id): array
     {
         // A command line run is its own process, so the check is shared through the cache.
-        return $this->cache->remember(self::ACCOUNTS . '.' . $id, 30, function () use ($id): array {
-            $publisher = $this->publishers[$id] ?? throw Failure::notFound('This account is not supported.');
+        return $this->cache->remember(self::cacheKey($id), 30, function () use ($id): array {
+            $site = Platforms::site($id);
+            $publisher = $this->publishers[$site] ?? throw Failure::notFound('This account is not supported.');
             $account = $this->sessions->summary($id);
+            $identity = ['id' => $id, 'platform' => $site, 'label' => Platforms::LABELS[$site]];
             $extra = [
                 'enabled' => $account['enabled'],
                 'connected' => $account['connected'],
                 'importedAt' => $account['importedAt'],
                 'source' => $account['source'],
                 'checkedAt' => null,
-                'maxImages' => Platforms::maxImages([$id]),
-                'textLimit' => Platforms::TEXT_LIMITS[$id] ?? null,
-                // Null when the site takes no videos from Postslop.
-                'maxVideoSeconds' => Platforms::VIDEO_SECONDS[$id] ?? null,
+                ...self::limits($site),
             ];
             // An account without a session, or turned off, is not checked: it is not used as it is.
             if (!$account['connected'] || !$account['enabled']) {
                 return [
-                    'id' => $id,
-                    'label' => Platforms::LABELS[$id] ?? $id,
+                    ...$identity,
                     'available' => false,
                     'handle' => $account['handle'],
                     'reason' => $account['connected']
                         ? 'Turned off in Postslop.'
-                        : 'Not connected. Run: postslop setup ' . $id,
+                        : 'Not connected. Run: postslop setup ' . $site,
                     ...$extra,
                 ];
             }
             try {
-                $status = $publisher->status();
+                $status = $publisher($id)->status();
             } catch (\Throwable) {
                 $status = [
-                    'id' => $id,
-                    'label' => $id,
                     'available' => false,
                     'reason' => 'Could not verify this session. Reimport it and try again.',
                 ];
@@ -130,43 +143,113 @@ final readonly class Publishing
             $status['handle'] = is_string($status['handle'] ?? null)
                 ? ltrim($status['handle'], '@')
                 : $account['handle'];
-            return [...$status, ...$extra, 'checkedAt' => self::now()];
+            return [...$status, ...$identity, ...$extra, 'checkedAt' => self::now()];
         });
     }
 
     /**
-     * The sites a post goes to when none are named: those with a saved session that are turned on. Nothing
-     * remote is checked, so it is quick.
+     * A site: its limits, its accounts, and the status of the one imported last, or why it has none.
+     *
+     * @param list<array> $accounts
+     */
+    private static function site(string $site, array $accounts): array
+    {
+        $own = array_values(array_filter($accounts, static fn(array $account): bool => $account['platform'] === $site));
+        usort($own, static fn(array $a, array $b): int => strcmp((string) $b['importedAt'], (string) $a['importedAt']));
+        return [
+            ...(
+                $own[0] ?? [
+                    'available' => false,
+                    'handle' => null,
+                    'reason' => 'Not connected. Run: postslop setup ' . $site,
+                    'enabled' => true,
+                    'connected' => false,
+                    'importedAt' => null,
+                    'source' => null,
+                    'checkedAt' => null,
+                ]
+            ),
+            'id' => $site,
+            'label' => Platforms::LABELS[$site],
+            'accounts' => array_column($own, 'id'),
+            ...self::limits($site),
+        ];
+    }
+
+    /** @return array{maxImages: int, textLimit: ?int, maxVideoSeconds: ?int} */
+    private static function limits(string $site): array
+    {
+        return [
+            'maxImages' => Platforms::maxImages([$site]),
+            'textLimit' => Platforms::TEXT_LIMITS[$site] ?? null,
+            // Null when the site takes no videos from Postslop.
+            'maxVideoSeconds' => Platforms::VIDEO_SECONDS[$site] ?? null,
+        ];
+    }
+
+    /**
+     * The accounts a post goes to when none are named: every account with a saved session that is turned on, while no
+     * site has more than one. Nothing remote is checked, so it is quick.
      *
      * @return list<string>
      */
-    public function defaultPlatforms(): array
+    public function defaultAccounts(): array
     {
-        return array_values(array_filter(Platforms::IDS, function (string $platform): bool {
-            $account = $this->sessions->summary($platform);
+        $ids = array_values(array_filter($this->sessions->ids(), function (string $id): bool {
+            $account = $this->sessions->summary($id);
             return $account['connected'] && $account['enabled'];
         }));
+        $sites = Platforms::sites($ids);
+        $shared = array_unique(array_diff_assoc($sites, array_unique($sites)));
+        if ($shared !== []) {
+            throw Failure::invalid(
+                'You have several '
+                . implode(' and ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $shared))
+                . ' accounts. Name the accounts, such as '
+                . implode(', ', array_filter($ids, static fn(string $id): bool => in_array(
+                    Platforms::site($id),
+                    $shared,
+                    true,
+                )))
+                . ', or a group.',
+            );
+        }
+        return $ids;
     }
 
     /**
      * Turns an account on or off. A turned-off account keeps its session, is left out of the composer, and any post
      * still addressed to it fails for that site without sending anything.
      */
-    public function setEnabled(string $platform, bool $enabled): array
+    public function setEnabled(string $account, bool $enabled): array
     {
-        self::platform($platform);
-        $this->sessions->setEnabled($platform, $enabled);
+        $this->sessions->setEnabled($this->accountId($account), $enabled);
         return $this->refreshAccounts();
     }
 
     /**
-     * Forgets an account: its session and anything it kept on disk. Its posts stay in the history.
+     * Forgets an account: its session, its place in any group, and anything it kept on disk. Its posts stay in the
+     * history.
      */
-    public function removeAccount(string $platform): array
+    public function removeAccount(string $account): array
     {
-        self::platform($platform);
-        $this->sessions->remove($platform);
-        $folder = $this->localData[$platform] ?? null;
+        $account = $this->accountId($account);
+        $this->sessions->remove($account);
+        $this->db->transaction(static function (Connection $tx) use ($account): void {
+            foreach ($tx->table('account_groups')->get() as $group) {
+                $members = json_decode($group['accounts'], true, flags: JSON_THROW_ON_ERROR);
+                if (in_array($account, $members, true)) {
+                    $tx
+                        ->table('account_groups')
+                        ->where('name', $group['name'])
+                        ->update([
+                            'accounts' => self::encode(array_values(array_diff($members, [$account]))),
+                            'updated_at' => self::now(),
+                        ]);
+                }
+            }
+        });
+        $folder = ($this->localData[Platforms::site($account)] ?? null)?->__invoke($account);
         if ($folder !== null) {
             self::removeTree($folder);
         }
@@ -175,13 +258,16 @@ final readonly class Publishing
 
     /**
      * Saves one account's handle and browser session, as `postslop setup` imports it or as another machine sends
-     * it, then checks it signs in as that handle.
+     * it, beside the site's other accounts, then checks it signs in as that handle.
      */
     public function importAccount(string $platform, mixed $handle, mixed $session, string $source): array
     {
         self::platform($platform);
         $handle = is_string($handle) ? ltrim(trim($handle), '@') : '';
-        if (preg_match('/^[A-Za-z0-9._-]{1,100}$/D', $handle) !== 1) {
+        if (
+            preg_match('/^[A-Za-z0-9._-]{1,100}$/D', $handle) !== 1
+            || !Platforms::isAccount(Platforms::account($platform, $handle))
+        ) {
             throw Failure::invalid('Give the account’s handle: letters, numbers, dots, underscores or hyphens.');
         }
         if (
@@ -194,7 +280,7 @@ final readonly class Publishing
             );
         }
         $userAgent = $session['userAgent'] ?? null;
-        $this->sessions->import(
+        $this->importSessions(
             [
                 $platform => [
                     'handle' => $handle,
@@ -216,12 +302,228 @@ final readonly class Publishing
     }
 
     /**
+     * Saves the accounts signed in on these sites, as postslop setup reads them, beside each site's other accounts.
+     * Posts written while a site held one account may name only the site; before it can gain another, they are
+     * made to name that account, which they were sent or will be sent from, so nothing is left to guess.
+     *
+     * @param array<string, array{handle: string, session: array}> $imported Keyed by site.
+     * @return list<string> The imported accounts' IDs.
+     */
+    public function importSessions(array $imported, string $source): array
+    {
+        $ids = $this->sessions->ids();
+        foreach (array_keys($imported) as $site) {
+            $own = array_values(array_filter($ids, static fn(string $id): bool => Platforms::site($id) === $site));
+            if (count($own) === 1) {
+                $this->pin((string) $site, $own[0]);
+            }
+        }
+        return $this->sessions->import($imported, $source);
+    }
+
+    /** Makes every post that names only this site name this account instead. */
+    private function pin(string $site, string $account): void
+    {
+        $this->db->transaction(static function (Connection $tx) use ($site, $account): void {
+            $rows = $tx
+                ->table('posts')
+                ->whereRaw('EXISTS (SELECT 1 FROM json_each(posts.platforms) WHERE json_each.value = ?)', [$site])
+                ->get();
+            foreach ($rows as $row) {
+                $destinations = json_decode($row['platforms'], true, flags: JSON_THROW_ON_ERROR);
+                $tx
+                    ->table('posts')
+                    ->where('id', $row['id'])
+                    ->update(['platforms' => self::encode(array_map(
+                        static fn(string $destination): string => $destination === $site ? $account : $destination,
+                        $destinations,
+                    ))]);
+            }
+        });
+    }
+
+    /**
+     * The ID of the account a caller names: its ID, or a bare site that holds only that account.
+     */
+    private function accountId(string $name): string
+    {
+        $name = strtolower($name);
+        $ids = $this->sessions->ids();
+        if (in_array($name, Platforms::IDS, true)) {
+            $own = array_values(array_filter($ids, static fn(string $id): bool => Platforms::site($id) === $name));
+            if (count($own) > 1) {
+                throw Failure::invalid(
+                    'There are '
+                    . count($own)
+                    . ' '
+                    . Platforms::LABELS[$name]
+                    . ' accounts. Name one: '
+                    . implode(', ', $own)
+                    . '.',
+                );
+            }
+            return $own[0] ?? throw Failure::notFound(
+                'There is no ' . Platforms::LABELS[$name] . ' account. Run: postslop setup ' . $name,
+            );
+        }
+        $site = Platforms::site($name);
+        $id = str_contains($name, ':') ? Platforms::account($site, substr($name, strlen($site) + 1)) : $name;
+        if (!in_array($id, $ids, true)) {
+            throw Failure::notFound(
+                'There is no ' . $name . ' account. Name a site, such as x, or an account, such as x:yourname.',
+            );
+        }
+        return $id;
+    }
+
+    /**
+     * @return list<array{name: string, accounts: list<string>}>
+     */
+    public function groups(): array
+    {
+        return array_map(static fn(array $row): array => [
+            'name' => $row['name'],
+            'accounts' => json_decode($row['accounts'], true, flags: JSON_THROW_ON_ERROR),
+        ], $this->db->table('account_groups')->orderBy('name')->get());
+    }
+
+    /**
+     * Creates a group or replaces its accounts. Like a post, a group holds at most one account per site.
+     *
+     * @param mixed $accounts Accounts' IDs, or bare sites that hold one account.
+     * @return array{groups: list<array{name: string, accounts: list<string>}>}
+     */
+    public function saveGroup(string $name, mixed $accounts): array
+    {
+        if (preg_match(PostRequest::GROUP_NAME, $name) !== 1) {
+            throw Failure::invalid('Name the group in lowercase letters, numbers and hyphens, up to 40 characters.');
+        }
+        if (
+            !is_array($accounts)
+            || !array_is_list($accounts)
+            || $accounts === []
+            || count($accounts) > count(Platforms::IDS)
+            || array_filter($accounts, is_string(...)) !== $accounts
+        ) {
+            throw Failure::invalid('Give the group at least one account, such as x:yourname.');
+        }
+        $ids = array_values(array_unique(array_map($this->accountId(...), $accounts)));
+        $sites = Platforms::sites($ids);
+        if (count(array_unique($sites)) !== count($sites)) {
+            throw Failure::invalid('A group holds one account per site, as a post goes to each site once.');
+        }
+        $this->db->transaction(static function (Connection $tx) use ($name, $ids): void {
+            $now = self::now();
+            $saved = $tx->table('account_groups')->where('name', $name)->first() !== null;
+            $saved
+                ? $tx
+                    ->table('account_groups')
+                    ->where('name', $name)
+                    ->update(['accounts' => self::encode($ids), 'updated_at' => $now])
+                : $tx->table('account_groups')->insert([
+                    'name' => $name,
+                    'accounts' => self::encode($ids),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+        });
+        return ['groups' => $this->groups()];
+    }
+
+    /**
+     * Deletes a group. Its accounts and the posts sent to them stay.
+     *
+     * @return array{groups: list<array{name: string, accounts: list<string>}>}
+     */
+    public function removeGroup(string $name): array
+    {
+        if ($this->db->table('account_groups')->where('name', $name)->delete() === 0) {
+            throw Failure::notFound('There is no group ' . $name . '.');
+        }
+        return ['groups' => $this->groups()];
+    }
+
+    /**
+     * Where a post goes, as accounts' IDs: the group's accounts when only a group is named; a bare site becomes
+     * the group's account there, or else the site's only account. A bare site without any account stays bare, so a
+     * draft may be written before its account is imported; it is sent from the site's only account then.
+     *
+     * @param list<string> $taken The destinations of the post this request repeats: a bare site means its account
+     *     there first.
+     */
+    public function resolve(PostRequest $request, array $taken = []): PostRequest
+    {
+        $group = null;
+        if ($request->group !== null) {
+            $row = $this->db
+                ->table('account_groups')
+                ->where('name', $request->group)
+                ->first() ?? throw Failure::notFound('There is no group ' . $request->group . '.');
+            $group = json_decode($row['accounts'], true, flags: JSON_THROW_ON_ERROR);
+        }
+        $ids = $this->sessions->ids();
+        $resolved = [];
+        foreach ($request->destinations === [] ? $group ?? [] : $request->destinations as $destination) {
+            if (Platforms::isAccount($destination)) {
+                if (!in_array($destination, $ids, true)) {
+                    throw Failure::notFound(
+                        'There is no ' . $destination . ' account. Import it with: postslop setup '
+                            . Platforms::site($destination),
+                    );
+                }
+                $resolved[] = $destination;
+                continue;
+            }
+            $kept = array_values(array_filter(
+                $taken,
+                static fn(string $id): bool => Platforms::site($id) === $destination,
+            ));
+            if ($kept !== []) {
+                $resolved[] = $kept[0];
+                continue;
+            }
+            $label = Platforms::LABELS[$destination];
+            $own = array_values(array_filter(
+                $group ?? $ids,
+                static fn(string $id): bool => Platforms::site($id) === $destination,
+            ));
+            if ($group !== null && $own === []) {
+                throw Failure::invalid('The group ' . $request->group . ' has no ' . $label . ' account.');
+            }
+            if (count($own) > 1) {
+                throw Failure::invalid(
+                    'There are '
+                    . count($own)
+                    . ' '
+                    . $label
+                    . ' accounts. Name one, such as '
+                    . implode(' or ', $own)
+                    . ', or a group.',
+                );
+            }
+            $resolved[] = $own[0] ?? $destination;
+        }
+        if ($resolved === []) {
+            throw Failure::invalid('The group ' . $request->group . ' has no accounts.');
+        }
+        return $request->to($resolved);
+    }
+
+    /**
      * Saves the post as a draft, schedules it, or publishes it now. Repeating a
      * request ID returns what was recorded and never sends it again.
      */
     public function create(PostRequest $request): array
     {
         $existing = $this->row($request->requestId);
+        // A post saved before a site could hold several accounts has the fingerprint of the sites it named. Otherwise
+        // a repeat that names a site alone means the account the post took there, even if the site has gained another.
+        if ($existing === null || !hash_equals($existing['fingerprint'], $request->fingerprint)) {
+            $request = $this->resolve(
+                $request,
+                $existing === null ? [] : json_decode($existing['platforms'], true, flags: JSON_THROW_ON_ERROR),
+            );
+        }
         if ($existing !== null) {
             if (!hash_equals($existing['fingerprint'], $request->fingerprint)) {
                 throw Failure::conflict('This requestId belongs to a different post.');
@@ -250,7 +552,7 @@ final readonly class Publishing
             $tx->table('posts')->insert([
                 'id' => $request->requestId,
                 'text' => $request->text,
-                'platforms' => json_encode($request->platforms, JSON_THROW_ON_ERROR),
+                'platforms' => json_encode($request->destinations, JSON_THROW_ON_ERROR),
                 'fingerprint' => $request->fingerprint,
                 'status' => $request->mode === 'schedule' ? 'scheduled' : 'draft',
                 'scheduled_at' => $request->scheduledAt?->format('Y-m-d\TH:i:s\Z'),
@@ -266,6 +568,7 @@ final readonly class Publishing
      */
     public function update(string $id, PostRequest $request): array
     {
+        $request = $this->resolve($request);
         $this->editable($id);
         $this->db->transaction(function (Connection $tx) use ($id, $request): void {
             $changed = $tx
@@ -274,7 +577,7 @@ final readonly class Publishing
                 ->whereIn('status', self::EDITABLE)
                 ->update([
                     'text' => $request->text,
-                    'platforms' => json_encode($request->platforms, JSON_THROW_ON_ERROR),
+                    'platforms' => json_encode($request->destinations, JSON_THROW_ON_ERROR),
                     'fingerprint' => $request->fingerprint,
                     'status' => $request->mode === 'schedule' ? 'scheduled' : 'draft',
                     'scheduled_at' => $request->scheduledAt?->format('Y-m-d\TH:i:s\Z'),
@@ -441,6 +744,7 @@ final readonly class Publishing
     public function deliver(string $id, string $platform): void
     {
         $lock = $this->siteLock($platform);
+        $account = null;
         try {
             // Taking the delivery from "queued" to "sending" is one write, so only one sender ever gets it. It is
             // stored before any remote call: a crash leaves it unknown, never sent again.
@@ -462,22 +766,62 @@ final readonly class Publishing
                 return;
             }
             $post = $this->row($id) ?? throw Failure::notFound();
-            $result = $this->sessions->enabled($platform)
-                ? $this->send($id, $platform, $post['text'])
-                : [
+            $account = $this->sender($post, $platform);
+            $result = match (true) {
+                $account === null => [
+                    'platform' => $platform,
+                    'status' => 'failed',
+                    'error' =>
+                        'This post names no single '
+                            . Platforms::LABELS[$platform]
+                            . ' account to send from. Nothing was posted.',
+                ],
+                !$this->sessions->summary($account)['connected'] => [
+                    'platform' => $platform,
+                    'status' => 'failed',
+                    'error' =>
+                        'The account ' . $account . ' is not connected. Nothing was posted; import it and retry.',
+                ],
+                !$this->sessions->enabled($account) => [
                     'platform' => $platform,
                     'status' => 'failed',
                     'error' => 'This account is turned off in Postslop. Nothing was posted; turn it on and retry.',
-                ];
-            $this->record($id, $platform, $result);
+                ],
+                default => $this->send($id, $platform, $account, $post['text']),
+            };
+            $this->record($id, $platform, $account === null ? $result : [...$result, 'account' => $account]);
         } finally {
             self::unlock($lock);
         }
-        $this->cache->delete(self::ACCOUNTS . '.' . $platform);
+        if ($account !== null) {
+            $this->cache->delete(self::cacheKey($account));
+        }
         $this->settle($this->row($id) ?? throw Failure::notFound());
     }
 
-    private function send(string $id, string $platform, string $text): array
+    /**
+     * The account a post is sent from on this site: the one it names there, or the site's only account when it names
+     * the bare site. Null when there is no single account to send from.
+     */
+    private function sender(array $post, string $platform): ?string
+    {
+        foreach (json_decode($post['platforms'], true, flags: JSON_THROW_ON_ERROR) as $destination) {
+            if (Platforms::site($destination) !== $platform) {
+                continue;
+            }
+            if ($destination !== $platform) {
+                return $destination;
+            }
+            $own = array_values(array_filter(
+                $this->sessions->ids(),
+                static fn(string $id): bool => Platforms::site($id) === $platform,
+            ));
+            return count($own) === 1 ? $own[0] : null;
+        }
+        return null;
+    }
+
+    private function send(string $id, string $platform, string $account, string $text): array
     {
         try {
             // Each site gets the images shrunk to its own limits, so callers send them as they are.
@@ -485,7 +829,7 @@ final readonly class Publishing
                 $image,
                 Platforms::IMAGE_LIMITS[$platform],
             ), $this->images($id));
-            return $this->publishers[$platform]->publish($id, $text, $images, $this->video($id));
+            return $this->publishers[$platform]($account)->publish($id, $text, $images, $this->video($id));
         } catch (Failure $failure) {
             // Raised before the site is contacted, so nothing was posted.
             return [
@@ -557,11 +901,11 @@ final readonly class Publishing
             }
             return [];
         }
-        $platforms = json_decode(
+        $platforms = Platforms::sites(json_decode(
             (string) $tx->table('posts')->where('id', $id)->value('platforms'),
             true,
             flags: JSON_THROW_ON_ERROR,
-        );
+        ));
         foreach ($platforms as $position => $platform) {
             $tx->table('deliveries')->insert([
                 'post_id' => $id,
@@ -586,14 +930,42 @@ final readonly class Publishing
 
     /**
      * @param list<string> $statuses
+     * @param ?string $account Only posts to this account, or to any account of this group with $group.
      * @return array{posts: list<array>, next: ?string}
      */
-    public function list(array $statuses = [], int $limit = 20, ?string $before = null): array
-    {
+    public function list(
+        array $statuses = [],
+        int $limit = 20,
+        ?string $before = null,
+        ?string $account = null,
+        ?string $group = null,
+    ): array {
+        // A removed account's posts stay in the history, so its ID still filters them.
+        $accounts = match (true) {
+            $account === null => [],
+            Platforms::isAccount($account) => [$account],
+            default => [$this->accountId($account)],
+        };
+        if ($group !== null) {
+            $saved = array_column($this->groups(), 'accounts', 'name')[$group] ?? throw Failure::notFound(
+                'There is no group ' . $group . '.',
+            );
+            $accounts = [...$accounts, ...$saved];
+        }
+        if (($account !== null || $group !== null) && $accounts === []) {
+            return ['posts' => [], 'next' => null];
+        }
         $rows = $this->db
             ->table('posts')
             ->when($statuses !== [], static fn($query) => $query->whereIn('status', $statuses))
             ->when($before !== null, static fn($query) => $query->where('created_at', '<', $before))
+            // Posts written before a site could hold several accounts name only the site, and match no account.
+            ->when($accounts !== [], static fn($query) => $query->whereRaw(
+                'EXISTS (SELECT 1 FROM json_each(posts.platforms) WHERE json_each.value IN ('
+                . implode(', ', array_fill(0, count($accounts), '?'))
+                . '))',
+                $accounts,
+            ))
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
             ->limit($limit + 1)
@@ -788,20 +1160,46 @@ final readonly class Publishing
                 $media[$row['post_id']][] = $item;
             }
         }
-        return array_map(static fn(array $row): array => [
-            'id' => $row['id'],
-            'requestId' => $row['id'],
-            'status' => $row['status'],
-            'text' => $row['text'],
-            'platforms' => json_decode($row['platforms'], true, flags: JSON_THROW_ON_ERROR),
-            'images' => $media[$row['id']] ?? [],
-            'video' => $videos[$row['id']] ?? null,
-            'results' => $deliveries[$row['id']] ?? [],
-            'scheduledAt' => $row['scheduled_at'],
-            'publishedAt' => $row['published_at'],
-            'createdAt' => $row['created_at'],
-            'updatedAt' => $row['updated_at'],
-        ], $rows);
+        return array_map(
+            static function (array $row) use ($deliveries, $media, $videos): array {
+                $destinations = json_decode($row['platforms'], true, flags: JSON_THROW_ON_ERROR);
+                $accounts = array_combine(Platforms::sites($destinations), $destinations);
+                return [
+                    'id' => $row['id'],
+                    'requestId' => $row['id'],
+                    'status' => $row['status'],
+                    'text' => $row['text'],
+                    'platforms' => Platforms::sites($destinations),
+                    // An account's ID per site, or the bare site while it had no account to name.
+                    'accounts' => $destinations,
+                    'images' => $media[$row['id']] ?? [],
+                    'video' => $videos[$row['id']] ?? null,
+                    'results' => self::sentFrom($deliveries[$row['id']] ?? [], $accounts),
+                    'scheduledAt' => $row['scheduled_at'],
+                    'publishedAt' => $row['published_at'],
+                    'createdAt' => $row['created_at'],
+                    'updatedAt' => $row['updated_at'],
+                ];
+            },
+            $rows,
+        );
+    }
+
+    /**
+     * A result names the account it was sent from or, waiting to be sent, the account it will use, when known: a post
+     * sent before a site could hold several accounts names none.
+     *
+     * @param list<array> $results
+     * @param array<string, string> $accounts Each site's destination.
+     * @return list<array>
+     */
+    private static function sentFrom(array $results, array $accounts): array
+    {
+        return array_map(static fn(array $result): array => (
+            array_key_exists('account', $result) || !Platforms::isAccount($accounts[$result['platform']] ?? '')
+                ? $result
+                : [...$result, 'account' => $accounts[$result['platform']]]
+        ), $results);
     }
 
     /**
@@ -970,6 +1368,12 @@ final readonly class Publishing
     {
         flock($lock, LOCK_UN);
         fclose($lock);
+    }
+
+    /** The cache's key for an account's last check; a cache key holds no colon. */
+    private static function cacheKey(string $account): string
+    {
+        return self::ACCOUNTS . '.' . str_replace(':', '.', $account);
     }
 
     private static function encode(array $value): string

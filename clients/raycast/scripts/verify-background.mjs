@@ -14,18 +14,13 @@ import {
 import { queueTask, runTask, taskIsActive } from "../src/background.ts";
 const client = fixtureClient();
 const status = await client.status();
-assert.deepEqual(
-  Object.fromEntries(
-    status.platforms.map((x) => [x.id, x.handle.replace(/^@/, "")]),
-  ),
-  {
-    x: "tester",
-    bluesky: "tester.test",
-    "dev-null": "tester",
-    linkedin: "tester",
-    threads: "tester",
-  },
-);
+assert.deepEqual(status.accounts.map((item) => item.id).sort(), [
+  "bluesky:tester.test",
+  "dev-null:tester",
+  "linkedin:tester",
+  "threads:tester",
+  "x:tester",
+]);
 const store = new DraftStore(
   mkdtempSync(join(tmpdir(), "postslop-background-")),
 );
@@ -87,7 +82,7 @@ assert.equal(
 assert.equal(store.load().text, failed.text);
 assert.equal(store.load().backgroundTask, undefined);
 assert.equal(submissionAction(store.load()), "Retry Failed");
-assert.deepEqual(retryFailed(store.load()).platforms, ["x"]);
+assert.deepEqual(retryFailed(store.load()).accounts, ["x:tester"]);
 const unknown = queueTask(
   store,
   {

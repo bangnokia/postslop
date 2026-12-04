@@ -19,6 +19,7 @@ const COMMANDS = [
     'delete' => 'post:delete',
     'run-due' => 'post:run-due',
     'accounts' => 'account:list',
+    'groups' => 'group:list',
     'setup' => 'account:setup',
 ];
 
@@ -31,8 +32,9 @@ if ($name === null || in_array($name, ['help', '--help', '-h'], true) && !isset(
           postslop setup [SITE]          Import your signed-in sessions from Chrome (or --browser=firefox);
                                          add --to=URL to send them to Postslop on another machine
           postslop accounts              Show which accounts are ready
-          postslop accounts check SITE   Recheck only one account
-          postslop accounts disable SITE Turn an account off (enable turns it back on, remove forgets it)
+          postslop accounts check ACCOUNT  Recheck only one account, such as x:yourname
+          postslop accounts disable ACCOUNT  Turn an account off (enable turns it back on, remove forgets it)
+          postslop groups                Show the groups of accounts; groups set NAME ACCOUNTS saves one
           postslop post "Text"           Save a draft (add --now to publish, --at=TIME to schedule)
           postslop posts                 List posts, newest first
           postslop show ID               Show a post and its results

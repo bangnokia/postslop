@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, inFlight, postTime, type Post, type PostStatus } from "../api";
+import { accountOf, api, destinationName, handleOf, inFlight, postTime, type Post, type PostFilter, type PostStatus } from "../api";
 import { Icon } from "../components/icons";
 import { when } from "../compose";
 import { PageHeader, useShell } from "../shell";
-import { MediaThumb, PlatformIcon, StatusBadge, usePolling, usePostsChanged, VideoTile } from "../ui";
+import { MediaThumb, PlatformIcon, StatusBadge, usePolling, usePostsChanged, VideoTile, type AccountState } from "../ui";
 
 export const FILTERS: { id: string; label: string; statuses: PostStatus[] }[] = [
   { id: "all", label: "All", statuses: [] },
@@ -13,7 +13,14 @@ export const FILTERS: { id: string; label: string; statuses: PostStatus[] }[] = 
   { id: "published", label: "Published", statuses: ["published"] },
 ];
 
-export function Posts({ filter }: { filter?: string }) {
+// The posts to one account, "account=x:example", or to any account of a group, "group=name"; "" for all.
+function scopeFilter(scope: string): PostFilter {
+  if (scope.startsWith("account=")) return { account: scope.slice("account=".length) };
+  if (scope.startsWith("group=")) return { group: scope.slice("group=".length) };
+  return {};
+}
+
+export function Posts({ filter, accounts }: { filter?: string; accounts: AccountState }) {
   const shell = useShell();
   const active = FILTERS.find((item) => item.id === filter) ?? FILTERS[0];
   const [posts, setPosts] = useState<Post[]>();
@@ -21,11 +28,13 @@ export function Posts({ filter }: { filter?: string }) {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [scope, setScope] = useState("");
+  const listing = accounts.accounts;
 
   const load = () => {
     let live = true;
     api
-      .posts(active.statuses, undefined, 48)
+      .posts(active.statuses, undefined, 48, scopeFilter(scope))
       .then((page) => {
         if (!live) return;
         // Upcoming posts read best soonest first.
@@ -42,7 +51,7 @@ export function Posts({ filter }: { filter?: string }) {
   useEffect(() => {
     setPosts(undefined);
     return load();
-  }, [active.id]);
+  }, [active.id, scope]);
   usePostsChanged(load);
 
   // Posts the queue is still publishing settle on their own; refresh just those.
@@ -60,7 +69,7 @@ export function Posts({ filter }: { filter?: string }) {
     if (!next) return;
     setLoading(true);
     try {
-      const page = await api.posts(active.statuses, next, 48);
+      const page = await api.posts(active.statuses, next, 48, scopeFilter(scope));
       setPosts((current) => [...(current ?? []), ...page.posts]);
       setNext(page.next);
     } catch (reason) {
@@ -89,11 +98,39 @@ export function Posts({ filter }: { filter?: string }) {
               </a>
             ))}
           </nav>
-          <label className="search">
-            <Icon name="search" />
-            <span className="visually-hidden">Search posts</span>
-            <input className="input" type="search" placeholder="Search loaded posts" value={search} onChange={(event) => setSearch(event.target.value)} />
-          </label>
+          <div className="toolbar-end">
+            {listing && (listing.accounts.length > 0 || listing.groups.length > 0) && (
+              <label className="posts-scope">
+                <span className="visually-hidden">Show posts to</span>
+                <select className="input" value={scope} onChange={(event) => setScope(event.target.value)}>
+                  <option value="">All accounts</option>
+                  {listing.groups.length > 0 && (
+                    <optgroup label="Groups">
+                      {listing.groups.map((group) => (
+                        <option key={group.name} value={`group=${group.name}`}>
+                          {group.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {listing.accounts.length > 0 && (
+                    <optgroup label="Accounts">
+                      {listing.accounts.map((account) => (
+                        <option key={account.id} value={`account=${account.id}`}>
+                          {destinationName(account.id)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
+            )}
+            <label className="search">
+              <Icon name="search" />
+              <span className="visually-hidden">Search posts</span>
+              <input className="input" type="search" placeholder="Search loaded posts" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+          </div>
         </div>
         {error && <p className="error-text">{error}</p>}
         {!posts && !error && (
@@ -106,9 +143,9 @@ export function Posts({ filter }: { filter?: string }) {
         {shown?.length === 0 && (
           <div className="empty-state">
             <Icon name="grid" size={28} />
-            <h2>{query ? "No posts match" : "Nothing here yet"}</h2>
-            <p>{query ? "Try other words, or load older posts." : 'Write a post, or from a terminal: postslop post "Hello"'}</p>
-            {!query && (
+            <h2>{query ? "No posts match" : scope ? "No posts to these accounts" : "Nothing here yet"}</h2>
+            <p>{query ? "Try other words, or load older posts." : scope ? "Show all accounts, or pick another." : 'Write a post, or from a terminal: postslop post "Hello"'}</p>
+            {!query && !scope && (
               <button type="button" className="btn btn-secondary" onClick={() => shell.compose()}>
                 <Icon name="plus" /> New post
               </button>
@@ -163,9 +200,12 @@ export function PostCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
       <div className="post-card-foot">
         {post.platforms.map((platform) => {
           const result = post.results.find((item) => item.platform === platform);
+          const account = accountOf(post, platform);
+          const handle = handleOf(account);
           return (
-            <span key={platform} className="platform-chip" data-state={result?.status ?? "waiting"} title={result ? `${platform}: ${result.status}` : platform}>
+            <span key={platform} className="platform-chip" data-state={result?.status ?? "waiting"} title={result ? `${destinationName(account)}: ${result.status}` : destinationName(account)}>
               <PlatformIcon platform={platform} size={14} />
+              {handle && <span className="platform-chip-handle">@{handle}</span>}
             </span>
           );
         })}

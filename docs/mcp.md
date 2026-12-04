@@ -20,9 +20,9 @@ Start the server with `composer start`. Set `APP_URL` to its public URL, such as
 
 | Tool | Purpose |
 | --- | --- |
-| `postslop_accounts` | Account handles, availability, limits and failure details |
+| `postslop_accounts` | Accounts (`site:handle` IDs), availability, limits, failure details and groups |
 | `postslop_check_account` | Refresh one account's sign-in status |
-| `postslop_list_posts` | Saved posts, filtered by statuses, with pagination |
+| `postslop_list_posts` | Saved posts, filtered by statuses, an account or a group, with pagination |
 | `postslop_get_post` | A post and each destination's result |
 | `postslop_create_draft` | Save text, destinations and optional images or one video; never publishes |
 | `postslop_update_draft` | Replace editable content and return it to draft, clearing its schedule |
@@ -37,9 +37,11 @@ Example arguments for `postslop_create_draft`:
 {
   "requestId": "7fba1ba6-85b4-4820-b03b-7af9a858087c",
   "text": "A post prepared for review.",
-  "platforms": ["bluesky", "threads"]
+  "accounts": ["bluesky:yourname.bsky.social", "threads:yourname"]
 }
 ```
+
+A site may hold several accounts, such as the user's own and a product's. `accounts` names them by ID, at most one per site; a bare site such as `"threads"` works only while that site has one account. `group` names a group from `postslop_accounts` instead: the post goes to its accounts, or with `accounts` to the group's account on each site named. When the user has not said which account or group, the agent should ask rather than guess. The post records its accounts, and each delivery result names the `account` it was sent from.
 
 Generate one lowercase UUID for each new post and reuse it after a lost response. Repeating the same ID and content returns the recorded post. Different content under an existing ID is refused. Use the returned `id` for subsequent tools.
 
@@ -56,7 +58,7 @@ Scheduling requires the server's scheduler and queue workers to remain running. 
 
 Publishing answers immediately with queued deliveries. Poll `postslop_get_post` every few seconds until the post is no longer `publishing`, then report each delivery's URL or error. Never retry an `unknown` result or create a replacement: it may already be live. MCP does not expose retries, deletion, browser session imports, or account credentials.
 
-Images use `images: [{"data": "<base64 bytes>", "mimeType": "image/png", "alt": "Description"}]`; JPEG, PNG and WebP are accepted, up to 5 MiB each and the destinations' image count. Send images as they are: Postslop shrinks an image for any site that needs it smaller when the post is sent. Local paths and remote image URLs are not accepted. Updating a draft requires the complete text, platforms and images; `images: []` removes attachments. Read the existing post first. Updating a scheduled post clears its schedule. Instead of images, a post may carry one video: `video: {"data": "<base64 bytes>", "mimeType": "video/mp4", "alt": "Description"}`, an MP4 or MOV of at most 20 MiB, only for destinations whose `maxVideoSeconds` in `postslop_accounts` is set (X, Bluesky, LinkedIn, and Threads); omit `video` when updating to remove it. A `video` with empty `data` counts as no video.
+Images use `images: [{"data": "<base64 bytes>", "mimeType": "image/png", "alt": "Description"}]`; JPEG, PNG and WebP are accepted, up to 5 MiB each and the destinations' image count. Send images as they are: Postslop shrinks an image for any site that needs it smaller when the post is sent. Local paths and remote image URLs are not accepted. Updating a draft requires the complete text, accounts (or a group) and images; `images: []` removes attachments. Read the existing post first. Updating a scheduled post clears its schedule. Instead of images, a post may carry one video: `video: {"data": "<base64 bytes>", "mimeType": "video/mp4", "alt": "Description"}`, an MP4 or MOV of at most 20 MiB, only for destinations whose `maxVideoSeconds` in `postslop_accounts` is set (X, Bluesky, LinkedIn, and Threads); omit `video` when updating to remove it. A `video` with empty `data` counts as no video.
 
 ## Protocol
 

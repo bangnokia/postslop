@@ -59,7 +59,7 @@ try {
     $app = test_app($directory);
     $http = $app->container->get(Client::class);
     $sessions = $app->container->get(SessionStore::class);
-    $publisher = new LinkedInPublisher($http, $sessions);
+    $publisher = new LinkedInPublisher($http, $sessions, 'linkedin:tester');
     $core = test_publishing($app, ['linkedin' => $publisher], $directory);
     // After test_publishing, which connects the account with an empty session.
     $sessions->import([
@@ -86,6 +86,8 @@ try {
             ],
         ],
     ], 'test');
+    // The tester account replaces the fixture test_publishing connected, so the site holds one account.
+    $sessions->remove('linkedin:fixture');
     $reset = static fn(string $scenario = '') => $http->post($url . '/__reset', json: ['scenario' => $scenario]);
     $stats = static fn(): array => $http->get($url . '/__stats')->json();
     $private = static fn(array $result): bool => (

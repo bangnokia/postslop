@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, type NewImage, type NewVideo, type Platform, type Post, type PostInput } from "../api";
+import { api, ApiError, bySite, destinationName, handleOf, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, siteOf, withAccount, type Account, type AccountId, type NewImage, type NewVideo, type Platform, type Post, type PostInput } from "../api";
 import { Icon } from "../components/icons";
-import { base64ToBlob, blankDraft, clock, isVideoFile, length, loadDraft, prepareImage, prepareVideo, saveDraft, toIso, toLocalInput, uuid, when, type LocalDraft } from "../compose";
+import { asAccounts, base64ToBlob, blankDraft, clock, isVideoFile, length, loadDraft, prepareImage, prepareVideo, saveDraft, toIso, toLocalInput, uuid, when, type LocalDraft } from "../compose";
 import { PageHeader, useShell } from "../shell";
 import { PlatformIcon, postsChanged, Results, usable, type AccountState } from "../ui";
 
@@ -40,6 +40,8 @@ function useVideoUrl(video?: NewVideo): string | undefined {
 
 const mebibytes = (base64: string) => `${((base64.length * 3) / 4 / 1024 / 1024).toFixed(1)} MiB`;
 
+const sameSet = (a: AccountId[], b: AccountId[]) => a.length === b.length && a.every((id) => b.includes(id));
+
 export function ComposePage({ editing, accounts }: { editing?: string; accounts: AccountState }) {
   return (
     <>
@@ -68,7 +70,10 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
   const [videoSeconds, setVideoSeconds] = useState<number>();
   const files = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
-  const available = accounts.accounts?.platforms ?? [];
+  const listing = accounts.accounts;
+  const all = listing?.accounts ?? [];
+  const site = (platform: Platform) => listing?.platforms.find((item) => item.id === platform);
+  const findAccount = (id: AccountId) => all.find((account) => account.id === id);
 
   // Open the saved local draft, or a saved post when editing one.
   useEffect(() => {
@@ -80,12 +85,13 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
         const images = await Promise.all(post.images.map((image) => toNewMedia(image.id, image.alt)));
         const video = post.video ? await toNewMedia(post.video.id, post.video.alt) : undefined;
         if (!live) return;
-        setDraft({ requestId: post.id, postId: post.id, text: post.text, platforms: post.platforms, images, video, scheduledAt: post.scheduledAt ? toLocalInput(post.scheduledAt) : "" });
+        setDraft({ requestId: post.id, postId: post.id, text: post.text, accounts: post.accounts ?? post.platforms, images, video, scheduledAt: post.scheduledAt ? toLocalInput(post.scheduledAt) : "" });
         setMode(post.status === "scheduled" ? "schedule" : "now");
         return;
       }
       const saved = await loadDraft().catch(() => undefined);
       if (!live) return;
+      // A new post goes to each site's only account; the user picks among several.
       const next = saved ?? blankDraft([...PLATFORMS]);
       // A day picked on the calendar schedules the draft for then.
       setDraft(at ? { ...next, scheduledAt: toLocalInput(at.toISOString()) } : next);
@@ -101,16 +107,17 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
     };
   }, [editing]);
 
-  // Only accounts that are set up and turned on are offered; a saved post keeps the sites it was written for.
-  const offered = PLATFORMS.filter((platform) => {
-    const account = available.find((item) => item.id === platform);
-    return !account || usable(account) || (editing && draft?.platforms.includes(platform));
-  });
+  // Only accounts that are set up and turned on are offered; a saved post keeps the accounts it was written for.
+  const offered = all.filter((account) => usable(account) || (editing && draft?.accounts.includes(account.id)));
+  // Destinations without an offered account show too, until the accounts are known or, on a saved post, as written.
+  const rows = bySite([...offered.map((account) => account.id), ...(draft?.accounts ?? []).filter((id) => !offered.some((account) => account.id === id))]);
   useEffect(() => {
-    if (!draft || editing || !accounts.accounts) return;
-    const kept = draft.platforms.filter((platform) => offered.includes(platform));
-    if (kept.length !== draft.platforms.length) edit({ platforms: kept });
-  }, [draft?.requestId, accounts.accounts]);
+    if (!draft || !listing) return;
+    // Bare sites from older drafts become accounts; a new post drops what is not offered.
+    const resolved = asAccounts(draft.accounts, listing, Boolean(editing));
+    const kept = editing ? resolved : resolved.filter((id) => usable(listing.accounts.find((account) => account.id === id)));
+    if (kept.join() !== draft.accounts.join()) edit({ accounts: kept });
+  }, [draft?.requestId, listing]);
 
   function edit(change: Partial<LocalDraft>) {
     if (!draft) return;
@@ -127,7 +134,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
       setNotice({ text: "A post takes images or one video. Remove the video to add images.", error: true });
       return;
     }
-    const limit = draft.platforms.includes("dev-null") ? 3 : 4;
+    const limit = draft.accounts.some((id) => siteOf(id) === "dev-null") ? 3 : 4;
     if (draft.images.length + list.length > limit) {
       setNotice({ text: `These destinations allow ${limit} images.`, error: true });
       return;
@@ -211,20 +218,22 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
 
   if (!draft) return <div className="composer-skeleton skeleton" />;
 
-  const counts = draft.platforms.map((platform) => {
-    const limit = available.find((account) => account.id === platform)?.textLimit ?? 280;
+  // Characters, images and videos are limited per site, whichever account.
+  const platforms = draft.accounts.map(siteOf);
+  const counts = platforms.map((platform) => {
+    const limit = site(platform)?.textLimit ?? 280;
     return { platform, used: length(draft.text, platform), limit };
   });
   const tooLong = counts.filter((count) => count.used > count.limit);
-  const unavailable = draft.platforms.filter((platform) => !available.find((account) => account.id === platform)?.available);
-  const maxImages = draft.platforms.includes("dev-null") ? 3 : 4;
+  const unavailable = draft.accounts.filter((id) => !findAccount(id)?.available);
+  const maxImages = platforms.includes("dev-null") ? 3 : 4;
   const empty = !draft.text.trim() && draft.images.length === 0 && !draft.video;
   // Sites that report taking no videos, or a shorter one than this; older servers report nothing and decide themselves.
-  const videoLimit = (platform: Platform) => available.find((account) => account.id === platform)?.maxVideoSeconds;
-  const takesNoVideo = draft.video ? draft.platforms.filter((platform) => videoLimit(platform) === null) : [];
-  const videoTooLong = draft.video && videoSeconds !== undefined ? draft.platforms.filter((platform) => { const limit = videoLimit(platform); return typeof limit === "number" && videoSeconds > limit; }) : [];
+  const videoLimit = (platform: Platform) => site(platform)?.maxVideoSeconds;
+  const takesNoVideo = draft.video ? platforms.filter((platform) => videoLimit(platform) === null) : [];
+  const videoTooLong = draft.video && videoSeconds !== undefined ? platforms.filter((platform) => { const limit = videoLimit(platform); return typeof limit === "number" && videoSeconds > limit; }) : [];
   const scheduleTime = draft.scheduledAt ? new Date(draft.scheduledAt) : undefined;
-  const blocked = busy || preparing > 0 || empty || draft.platforms.length === 0 || tooLong.length > 0 || draft.images.length > maxImages || takesNoVideo.length > 0 || videoTooLong.length > 0;
+  const blocked = busy || preparing > 0 || empty || draft.accounts.length === 0 || tooLong.length > 0 || draft.images.length > maxImages || takesNoVideo.length > 0 || videoTooLong.length > 0;
   // After an attempt, its result card offers the safe next step; editing starts a new post.
   const canSubmit = !blocked && !sent && (mode === "schedule" ? Boolean(scheduleTime && scheduleTime.getTime() > Date.now()) : unavailable.length === 0 && Boolean(accounts.accounts));
   const failed = sent?.results.some((result) => result.status === "failed");
@@ -232,7 +241,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
 
   function reset() {
     saveDraft(null).catch(() => {});
-    setDraft(blankDraft(draft!.platforms));
+    setDraft(blankDraft(draft!.accounts));
     setMode("now");
     setSent(undefined);
     setNotice(undefined);
@@ -269,7 +278,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
     const input: PostInput = {
       requestId: draft.requestId,
       text: draft.text,
-      platforms: draft.platforms,
+      accounts: draft.accounts,
       images: draft.images,
       ...(draft.video ? { video: draft.video } : {}),
       mode: as,
@@ -298,7 +307,31 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
   }
 
   const primary = mode === "schedule" ? "Schedule" : "Publish";
-  const handle = (platform: Platform) => available.find((account) => account.id === platform)?.handle?.replace(/^@/, "");
+  const handle = (id: AccountId) => (findAccount(id)?.handle ?? handleOf(id))?.replace(/^@/, "");
+  // Picking an account replaces any other of its site: a post goes to each site from one account.
+  const choose = (id: AccountId, on: boolean) => edit({ accounts: withAccount(draft.accounts, id, on) });
+  // A group fills the destinations with its accounts that are offered; the user can still change them.
+  const groups = listing?.groups ?? [];
+  const pickGroup = (name: string) => {
+    const group = groups.find((item) => item.name === name);
+    if (!group) return;
+    const picked = group.accounts.filter((id) => offered.some((account) => account.id === id));
+    const left = group.accounts.filter((id) => !picked.includes(id));
+    edit({ accounts: bySite(picked) });
+    setNotice(left.length ? { text: `${left.map(destinationName).join(", ")} ${left.length === 1 ? "is" : "are"} turned off or not connected, so ${left.length === 1 ? "it was" : "they were"} left out.`, error: true } : undefined);
+  };
+  const currentGroup = groups.find((group) => sameSet(group.accounts, draft.accounts))?.name ?? "";
+  // What keeps a destination from being sent now, or "" when it is ready. A bare site is a saved post's, from
+  // before its site held several accounts.
+  const problemOf = (id: AccountId, account?: Account, noVideo = false) => {
+    if (noVideo) return "Takes no videos";
+    if (!account) {
+      if (!listing) return accounts.checking ? "Checking…" : (accounts.error ?? "Could not check");
+      return !id.includes(":") && all.some((other) => other.platform === id) ? "Choose an account" : "Not connected";
+    }
+    if (account.available) return "";
+    return !usable(account) ? (account.connected ? "Turned off" : "Not connected") : "Needs attention";
+  };
 
   return (
     <div
@@ -419,25 +452,35 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
       <aside className="composer-side">
         <section className="card side-section">
           <h2 className="label">Publish to</h2>
+          {groups.length > 0 && (
+            <label className="destination-group">
+              <span className="visually-hidden">Fill from a group</span>
+              <select className="input" value={currentGroup} disabled={busy} onChange={(event) => pickGroup(event.target.value)}>
+                <option value="" disabled>
+                  Choose a group…
+                </option>
+                {groups.map((group) => (
+                  <option key={group.name} value={group.name}>
+                    {group.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <fieldset className="destinations">
             <legend className="visually-hidden">Choose destinations</legend>
-            {offered.map((platform) => {
-              const account = available.find((item) => item.id === platform);
-              const noVideo = Boolean(draft.video) && account?.maxVideoSeconds === null;
+            {rows.map((id) => {
+              const platform = siteOf(id);
+              const account = findAccount(id);
+              const noVideo = Boolean(draft.video) && site(platform)?.maxVideoSeconds === null;
+              const problem = problemOf(id, account, noVideo);
               return (
-                <label className="destination" key={platform} title={noVideo ? `${PLATFORM_NAMES[platform]} takes no videos from Postslop yet.` : (account?.reason ?? "")}>
-                  <input
-                    type="checkbox"
-                    checked={draft.platforms.includes(platform)}
-                    disabled={busy}
-                    onChange={(event) => edit({ platforms: event.target.checked ? PLATFORMS.filter((item) => item === platform || draft.platforms.includes(item)) : draft.platforms.filter((item) => item !== platform) })}
-                  />
+                <label className="destination" key={id} title={noVideo ? `${PLATFORM_NAMES[platform]} takes no videos from Postslop yet.` : (account?.reason ?? "")}>
+                  <input type="checkbox" checked={draft.accounts.includes(id)} disabled={busy} onChange={(event) => choose(id, event.target.checked)} />
                   <PlatformIcon platform={platform} />
                   <span className="destination-name">
                     {PLATFORM_NAMES[platform]}
-                    <small data-error={account ? !account.available || noVideo : false}>
-                      {accounts.checking && !account ? "Checking…" : noVideo ? "Takes no videos" : account?.available ? `@${handle(platform)}` : account && !usable(account) ? (account.connected ? "Turned off" : "Not connected") : account ? "Needs attention" : (accounts.error ?? "Could not check")}
-                    </small>
+                    <small data-error={problem !== "" && problem !== "Checking…"}>{[handle(id) ? `@${handle(id)}` : "", problem].filter(Boolean).join(" · ")}</small>
                   </span>
                   <span className="checkbox" aria-hidden="true">
                     <Icon name="check" size={12} />
@@ -446,7 +489,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
               );
             })}
           </fieldset>
-          {offered.length === 0 && (
+          {listing && offered.length === 0 && (
             <p className="side-note">
               <Icon name="alert" /> No account is set up and turned on. <a href="#/accounts">Set up accounts</a>
             </p>
@@ -464,7 +507,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
           )}
           {unavailable.length > 0 && mode === "now" && (
             <p className="side-note">
-              <Icon name="alert" /> {unavailable.map((platform) => PLATFORM_NAMES[platform]).join(", ")} not ready. <a href="#/accounts">Check accounts</a>
+              <Icon name="alert" /> {unavailable.map(destinationName).join(", ")} not ready. <a href="#/accounts">Check accounts</a>
             </p>
           )}
         </section>
@@ -487,16 +530,17 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
           )}
         </section>
 
-        {draft.platforms.length > 0 && !empty && (
+        {draft.accounts.length > 0 && !empty && (
           <section className="card side-section previews">
             <h2 className="label">Preview</h2>
-            {draft.platforms.map((platform) => {
+            {draft.accounts.map((id) => {
+              const platform = siteOf(id);
               const limit = counts.find((count) => count.platform === platform)?.limit ?? 280;
               return (
-                <article key={platform} className="preview" data-platform={platform}>
+                <article key={id} className="preview" data-platform={platform}>
                   <header>
                     <PlatformIcon platform={platform} size={16} />
-                    <strong>{handle(platform) ? `@${handle(platform)}` : PLATFORM_NAMES[platform]}</strong>
+                    <strong>{handle(id) ? `@${handle(id)}` : PLATFORM_NAMES[platform]}</strong>
                   </header>
                   {draft.text && <p data-over={length(draft.text, platform) > limit}>{draft.text}</p>}
                   {draft.images.length > 0 && (
@@ -546,7 +590,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
 
       {sent && (
         <section className="card outcome" aria-live="polite">
-          <Results results={sent.results} />
+          <Results post={sent} />
           <div className="outcome-actions">
             {failed && (
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => followUp("retry")}>

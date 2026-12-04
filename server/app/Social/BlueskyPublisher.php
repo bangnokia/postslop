@@ -21,6 +21,7 @@ final readonly class BlueskyPublisher implements Publisher
     public function __construct(
         private Client $http,
         private SessionStore $sessions,
+        private string $account,
         private float $videoPollSeconds = 1.5,
         private float $videoWaitSeconds = 100.0,
     ) {}
@@ -28,7 +29,7 @@ final readonly class BlueskyPublisher implements Publisher
     public function status(): array
     {
         $status = ['id' => 'bluesky', 'label' => 'Bluesky', 'available' => false];
-        $handle = $this->sessions->expectedHandle('bluesky');
+        $handle = $this->sessions->expectedHandle($this->account);
         if ($handle !== null) {
             $status['handle'] = $handle;
         }
@@ -270,7 +271,7 @@ final readonly class BlueskyPublisher implements Publisher
     /** @return array{url: string, account: array<string, mixed>} */
     private function connect(): array
     {
-        $state = $this->sessions->read('bluesky');
+        $state = $this->sessions->read($this->account);
         foreach ($state['origins'] ?? [] as $originIndex => $origin) {
             foreach ($origin['localStorage'] ?? [] as $storageIndex => $entry) {
                 if (($entry['name'] ?? null) !== 'BSKY_STORAGE') {
@@ -322,7 +323,7 @@ final readonly class BlueskyPublisher implements Publisher
                             $storage,
                             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
                         );
-                        $this->sessions->write('bluesky', $state);
+                        $this->sessions->write($this->account, $state);
                         $response = $client->get($url . '/xrpc/com.atproto.server.getSession', headers: [
                             'Authorization' => 'Bearer ' . $account['accessJwt'],
                         ]);
@@ -343,7 +344,7 @@ final readonly class BlueskyPublisher implements Publisher
 
     private function assertIdentity(array $identity, array $account): void
     {
-        $expected = ltrim($this->sessions->expectedHandle('bluesky') ?? (string) ($account['handle'] ?? ''), '@');
+        $expected = ltrim($this->sessions->expectedHandle($this->account) ?? (string) ($account['handle'] ?? ''), '@');
         if (
             !is_string($identity['did'] ?? null)
             || !str_starts_with($identity['did'], 'did:')

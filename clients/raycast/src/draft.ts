@@ -28,6 +28,55 @@ export const platformNames: Record<Platform, string> = {
   threads: "Threads",
 };
 
+// Where a post goes: an account's ID, its site and handle in lowercase, such as "x:bangnokia". Drafts saved before a
+// site could hold several accounts name only the site, such as "x".
+export function siteOf(destination: string): Platform {
+  return destination.split(":")[0] as Platform;
+}
+
+export function isDestination(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const site = siteOf(value);
+  const handle = value.slice(site.length + 1);
+  return (
+    platforms.includes(site) &&
+    (value === site ||
+      (/^[a-z0-9._-]{1,100}$/.test(handle) && /[a-z0-9]/.test(handle)))
+  );
+}
+
+// "X @bangnokia", or only the site's name for a bare site.
+export function destinationName(destination: string) {
+  const site = siteOf(destination);
+  const name = platformNames[site] ?? site;
+  return destination === site
+    ? name
+    : `${name} @${destination.slice(site.length + 1)}`;
+}
+
+// A bare site becomes that site's only account; it is dropped when the site has none or several.
+export function migrateDestinations(
+  destinations: string[],
+  accounts: string[],
+): string[] {
+  return destinations.flatMap((destination) => {
+    if (destination !== siteOf(destination)) return [destination];
+    const own = accounts.filter((id) => siteOf(id) === destination);
+    return own.length === 1 ? own : [];
+  });
+}
+
+// A post goes to each site once: an account just chosen replaces the one already chosen on its site.
+export function onePerSite(chosen: string[], previous: string[]): string[] {
+  const latest = new Map<Platform, string>();
+  for (const id of [
+    ...chosen.filter((id) => previous.includes(id)),
+    ...chosen.filter((id) => !previous.includes(id)),
+  ])
+    latest.set(siteOf(id), id);
+  return chosen.filter((id) => latest.get(siteOf(id)) === id);
+}
+
 export interface Attachment {
   path: string;
   filename: string;
@@ -41,6 +90,8 @@ export interface PostResult {
   status: "published" | "partial" | "failed" | "unknown";
   results: {
     platform: Platform;
+    // The account it was sent from, once known; posts sent before a site could hold several accounts name none.
+    account?: string;
     status: "published" | "failed" | "unknown";
     url?: string;
     error?: string;
@@ -50,14 +101,16 @@ export interface PostResult {
 export interface Draft {
   requestId: string;
   text: string;
-  platforms: Platform[];
+  // Accounts' IDs, at most one per site; bare sites in drafts saved before a site could hold several accounts.
+  accounts: string[];
   images: Attachment[];
   // One video, never together with images.
   video?: Attachment;
   submitted: boolean;
   result?: PostResult;
   uncertainty?: string;
-  previouslyPublished: Platform[];
+  // Where an earlier version was published: accounts, or sites for older drafts.
+  previouslyPublished: string[];
   backgroundTask?: {
     id: string;
     operation: "publish" | "check";
@@ -87,11 +140,11 @@ export function hasContent(draft: Draft) {
   );
 }
 
-export function newDraft(destinations: Platform[] = [...platforms]): Draft {
+export function newDraft(destinations: string[] = [...platforms]): Draft {
   return {
     requestId: randomUUID(),
     text: "",
-    platforms: destinations,
+    accounts: destinations,
     images: [],
     submitted: false,
     previouslyPublished: [],
@@ -109,13 +162,32 @@ export function submissionAction(draft: Draft) {
   return draft.submitted ? "Retry Safely" : "Publish";
 }
 
-export function rememberPublished(draft: Draft): Platform[] {
+// The account a result went to: as Postslop names it, else as the draft chose it.
+export function resultDestination(
+  draft: Draft,
+  item: PostResult["results"][number],
+): string {
+  return (
+    item.account ??
+    draft.accounts.find((id) => siteOf(id) === item.platform) ??
+    item.platform
+  );
+}
+
+// Where a post went, once it has results, or where it goes.
+export function destinationsOf(draft: Draft): string[] {
+  return draft.result
+    ? draft.result.results.map((item) => resultDestination(draft, item))
+    : draft.accounts;
+}
+
+export function rememberPublished(draft: Draft): string[] {
   return [
     ...new Set([
       ...draft.previouslyPublished,
       ...(draft.result?.results
         .filter((item) => item.status === "published")
-        .map((item) => item.platform) ?? []),
+        .map((item) => resultDestination(draft, item)) ?? []),
     ]),
   ];
 }
@@ -126,9 +198,9 @@ export function retryFailed(draft: Draft): Draft {
   return {
     ...draft,
     requestId: randomUUID(),
-    platforms: draft
+    accounts: draft
       .result!.results.filter((item) => item.status === "failed")
-      .map((item) => item.platform),
+      .map((item) => resultDestination(draft, item)),
     submitted: false,
     result: undefined,
     uncertainty: undefined,
@@ -137,16 +209,21 @@ export function retryFailed(draft: Draft): Draft {
 }
 
 export function validateResult(draft: Draft, result: PostResult) {
+  const sites = draft.accounts.map(siteOf);
   if (
     result.requestId !== draft.requestId ||
     !Array.isArray(result.results) ||
-    result.results.length !== draft.platforms.length ||
+    result.results.length !== sites.length ||
     new Set(result.results.map((item) => item.platform)).size !==
-      draft.platforms.length ||
+      sites.length ||
     !result.results.every(
       (item) =>
-        draft.platforms.includes(item.platform) &&
-        ["published", "failed", "unknown"].includes(item.status),
+        sites.includes(item.platform) &&
+        ["published", "failed", "unknown"].includes(item.status) &&
+        // A bare site goes from whichever account Postslop picks; a chosen account must be the one named.
+        (!item.account ||
+          draft.accounts.includes(item.platform) ||
+          draft.accounts.includes(item.account)),
     )
   ) {
     throw new Error(
@@ -206,21 +283,19 @@ export class DraftStore {
     renameSync(temporary, path);
   }
 
-  preferredPlatforms(): Platform[] {
+  // The last accounts chosen; older versions saved sites, and every site stands for its only account by default.
+  preferredAccounts(): string[] {
     const path = join(this.directory, "destinations.json");
     if (!existsSync(path)) return [...platforms];
     const value: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (
-      !Array.isArray(value) ||
-      !value.every((item) => platforms.includes(item))
-    )
+    if (!Array.isArray(value) || !value.every(isDestination))
       throw new Error(
         "Saved destinations could not be read. The original file has been preserved.",
       );
     return value;
   }
 
-  savePlatforms(value: Platform[]) {
+  saveAccounts(value: string[]) {
     this.write(join(this.directory, "destinations.json"), value);
   }
   save(draft: Draft) {
@@ -272,7 +347,7 @@ export class DraftStore {
       if (previous.backgroundTask) this.saveTask(previous);
       this.archive(previous);
     }
-    const fresh = newDraft(this.preferredPlatforms());
+    const fresh = newDraft(this.preferredAccounts());
     this.save(fresh);
     return fresh;
   }
@@ -296,7 +371,7 @@ export class DraftStore {
     const raw = existsSync(this.path)
       ? readFileSync(this.path, "utf8")
       : legacy;
-    if (!raw) return newDraft(this.preferredPlatforms());
+    if (!raw) return newDraft(this.preferredAccounts());
     const draft = this.withTaskResult(this.parse(raw));
     if (!existsSync(this.path)) this.save(draft);
     return draft;
@@ -304,13 +379,18 @@ export class DraftStore {
 
   private parse(raw: string): Draft {
     try {
-      const value = JSON.parse(raw);
-      const draft: Draft = { ...newDraft(this.preferredPlatforms()), ...value };
+      // Drafts saved before a site could hold several accounts list their sites as platforms.
+      const { platforms: sites, ...value } = JSON.parse(raw);
+      const draft: Draft = {
+        ...newDraft(this.preferredAccounts()),
+        ...(sites === undefined ? {} : { accounts: sites }),
+        ...value,
+      };
       if (
         typeof draft.text !== "string" ||
         !/^[a-f0-9-]{36}$/.test(draft.requestId) ||
-        !Array.isArray(draft.platforms) ||
-        !draft.platforms.every((item) => platforms.includes(item)) ||
+        !Array.isArray(draft.accounts) ||
+        !draft.accounts.every(isDestination) ||
         !Array.isArray(draft.images) ||
         !draft.images.every(validAttachment) ||
         (draft.video !== undefined && !validAttachment(draft.video)) ||

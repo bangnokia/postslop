@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { Postslop } from "./client";
+import { accountFor, type Postslop } from "./client.ts";
 import {
+  destinationName,
   DraftStore,
   fullyPublished,
-  platformNames,
+  resultDestination,
   validateResult,
 } from "./draft.ts";
 import type { Draft } from "./draft";
@@ -52,11 +53,17 @@ export async function runTask(
       const status = await client.status();
       if (!status.publishingEnabled)
         throw new Error("Publishing is disabled in Postslop.");
-      for (const platform of draft.platforms) {
-        const account = status.platforms.find((item) => item.id === platform);
+      for (const destination of draft.accounts) {
+        const account = accountFor(status, destination);
         if (!account?.available)
           throw new Error(
-            `${platform}: ${account?.reason || "Session unavailable."}`,
+            `${destinationName(destination)}: ${
+              account?.reason ||
+              // Only a bare site from an older draft matches several accounts.
+              (status.accounts.some((item) => item.platform === destination)
+                ? "It has several accounts; choose one in a new post."
+                : "Not set up in Postslop.")
+            }`,
           );
       }
     }
@@ -88,12 +95,12 @@ export async function runTask(
       title: published
         ? `Postslop: published to ${published} destination${published === 1 ? "" : "s"}`
         : "Postslop: post saved",
-      // Name each site that failed and why, as the HUD is all the user sees.
+      // Name each account that failed and why, as the HUD is all the user sees.
       message: `${result.results
         .filter((item) => item.status !== "published")
         .map(
           (item) =>
-            `${platformNames[item.platform]} ${item.status === "failed" ? "failed" : "unknown"}: ${item.error ?? "no reason given."}`,
+            `${destinationName(resultDestination(draft, item))} ${item.status === "failed" ? "failed" : "unknown"}: ${item.error ?? "no reason given."}`,
         )
         .join(" ")} Open Saved Posts.`,
     };

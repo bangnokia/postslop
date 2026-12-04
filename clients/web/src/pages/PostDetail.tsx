@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, inFlight, PLATFORM_NAMES, postTime, type Post } from "../api";
+import { api, destinationName, inFlight, postAccounts, postTime, type Post } from "../api";
 import { Icon } from "../components/icons";
 import { toIso, toLocalInput, when } from "../compose";
 import { useShell } from "../shell";
@@ -84,9 +84,9 @@ export function PostDetail({ id, onClose }: { id: string; onClose: () => void })
       <section>
         <h3 className="label">Destinations</h3>
         {post.results.length > 0 ? (
-          <Results results={post.results} />
+          <Results post={post} />
         ) : (
-          <p className="muted">{post.platforms.map((platform) => PLATFORM_NAMES[platform]).join(", ")}</p>
+          <p className="muted">{postAccounts(post).map(destinationName).join(", ")}</p>
         )}
       </section>
       {editable && (

@@ -22,6 +22,7 @@ final class XPublisher implements Publisher
     public function __construct(
         private readonly Client $http,
         private readonly SessionStore $sessions,
+        private readonly string $account,
     ) {}
 
     public function status(): array
@@ -129,7 +130,7 @@ final class XPublisher implements Publisher
     private function connect(): array
     {
         try {
-            $saved = $this->sessions->read('x');
+            $saved = $this->sessions->read($this->account);
         } catch (\RuntimeException $error) {
             throw new RemoteSessionFailure($error->getMessage());
         }
@@ -191,7 +192,7 @@ final class XPublisher implements Publisher
         if (!is_string($handle) || !preg_match('/^[a-zA-Z0-9_]{1,15}$/', $handle)) {
             throw new RemoteSessionFailure('The saved X session is signed out. Import it again.');
         }
-        $expected = $this->sessions->expectedHandle('x');
+        $expected = $this->sessions->expectedHandle($this->account);
         if ($expected === null || strcasecmp(ltrim($expected, '@'), $handle) !== 0) {
             throw new RemoteSessionFailure(
                 'The saved X session does not match the intended account. Import the correct account again.',

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, cleanUrl, PLATFORM_NAMES, type Account, type Accounts, type Platform, type PostStatus, type Result } from "./api";
+import { accountOf, api, cleanUrl, handleOf, PLATFORM_NAMES, type Account, type Accounts, type Group, type Platform, type Post, type PostStatus } from "./api";
 import { Icon } from "./components/icons";
 
 export function useRoute(): string[] {
@@ -51,6 +51,7 @@ export interface AccountState {
   // Shows the accounts an account change answered with.
   replace: (accounts: Accounts) => void;
   replaceAccount: (account: Account) => void;
+  replaceGroups: (groups: Group[]) => void;
 }
 
 // Set up and turned on: the accounts the composer offers.
@@ -74,9 +75,10 @@ export function useAccounts(): AccountState {
   useEffect(() => load(false), []);
   const replaceAccount = (account: Account) => setAccounts((current) => current ? {
     ...current,
-    platforms: current.platforms.map((item) => item.id === account.id ? account : item),
+    accounts: current.accounts.map((item) => item.id === account.id ? account : item),
   } : current);
-  return { accounts, error, checking, refresh: () => load(true), replace: setAccounts, replaceAccount };
+  const replaceGroups = (groups: Group[]) => setAccounts((current) => (current ? { ...current, groups } : current));
+  return { accounts, error, checking, refresh: () => load(true), replace: setAccounts, replaceAccount, replaceGroups };
 }
 
 export type Theme = "system" | "light" | "dark";
@@ -203,16 +205,21 @@ export function VideoTile({ label = "Video" }: { label?: string }) {
   );
 }
 
-export function Results({ results }: { results: Result[] }) {
-  if (!results.length) return null;
+// Each destination's result, naming the account it went to.
+export function Results({ post }: { post: Post }) {
+  if (!post.results.length) return null;
   return (
     <ul className="results">
-      {results.map((result) => {
+      {post.results.map((result) => {
         const url = cleanUrl(result.url);
+        const handle = handleOf(accountOf(post, result.platform));
         return (
           <li key={result.platform} data-state={result.status}>
             <PlatformIcon platform={result.platform} size={18} />
-            <span className="result-name">{PLATFORM_NAMES[result.platform]}</span>
+            <span className="result-name">
+              {PLATFORM_NAMES[result.platform]}
+              {handle && <small className="result-handle">@{handle}</small>}
+            </span>
             <span className="result-detail">{result.status === "published" ? "Published" : result.status === "queued" ? "Waiting" : result.status === "sending" ? "Sending…" : (result.error ?? result.status)}</span>
             {url && (
               <a className="btn btn-ghost btn-sm" href={url} target="_blank" rel="noopener noreferrer">

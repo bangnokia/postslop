@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, signOut, storedToken, type Post, type PostStatus } from "./api";
+import { api, destinationName, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, postAccounts, signOut, storedToken, type Account, type Platform, type Post, type PostStatus } from "./api";
 import { Icon, type IconName } from "./components/icons";
 import { FILTERS } from "./pages/Posts";
 import { PlatformIcon, postsChanged, usePolling, usePostsChanged, usable, useTheme, type AccountState, type Theme } from "./ui";
@@ -54,7 +54,7 @@ export function useShellState() {
           postsChanged();
           const link = { href: `#/posts/${fresh.id}`, label: "View post" };
           if (fresh.status === "published") {
-            toast({ tone: "success", text: `Published to ${fresh.platforms.map((platform) => PLATFORM_NAMES[platform]).join(", ")}.`, link });
+            toast({ tone: "success", text: `Published to ${postAccounts(fresh).map(destinationName).join(", ")}.`, link });
             return;
           }
           // Failed or uncertain: the post and its images stay in Postslop, where it can be retried or checked.
@@ -160,12 +160,16 @@ export function Sidebar({ section, filter, accounts, open, onClose }: { section:
             Accounts
           </a>
           <ul className="sidebar-accounts">
-            {PLATFORMS.map((platform) => {
-              const account = accounts.accounts?.platforms.find((item) => item.id === platform);
-              const state = !account ? "checking" : !usable(account) ? "off" : account.available ? "ready" : "attention";
+            {/* Every account, by site; a site without any shows as not connected. */}
+            {PLATFORMS.flatMap((platform): { key: string; platform: Platform; account?: Account; missing?: boolean }[] => {
+              const listing = accounts.accounts;
+              const own = listing?.accounts.filter((item) => item.platform === platform) ?? [];
+              return own.length ? own.map((account) => ({ key: account.id, platform, account })) : [{ key: platform, platform, missing: Boolean(listing) }];
+            }).map(({ key, platform, account, missing }) => {
+              const state = missing ? "off" : !account ? "checking" : !usable(account) ? "off" : account.available ? "ready" : "attention";
               return (
-                <li key={platform}>
-                  <a href="#/accounts" onClick={onClose} title={state === "off" ? (account?.connected ? "Turned off" : "Not connected") : (account?.reason ?? (state === "ready" ? "Ready" : "Checking…"))}>
+                <li key={key}>
+                  <a href="#/accounts" onClick={onClose} title={missing ? "Not connected" : !account ? "Checking…" : !usable(account) ? (account.connected ? "Turned off" : "Not connected") : (account.reason ?? (account.available ? "Ready" : "Needs attention"))}>
                     <PlatformIcon platform={platform} size={16} />
                     <span className="sidebar-handle">{account?.handle ? `@${account.handle.replace(/^@/, "")}` : PLATFORM_NAMES[platform]}</span>
                     <span className="status-dot" data-state={state} aria-label={state} />

@@ -121,9 +121,11 @@ final class Application
                 'session' => $account['session'],
                 'source' => $browser,
             ]);
+            // A server where a site may hold several accounts lists each under site:handle; an older one, each site.
+            $id = $site . ':' . strtolower($account['handle']);
             $result = null;
-            foreach ($reply['platforms'] ?? [] as $item) {
-                if (($item['id'] ?? null) !== $site) {
+            foreach ([...($reply['accounts'] ?? []), ...($reply['platforms'] ?? [])] as $item) {
+                if (!in_array($item['id'] ?? null, [$id, $site], true)) {
                     continue;
                 }
                 $result = $item;
@@ -148,7 +150,7 @@ final class Application
             $checked[] = $result;
             $ready = $ready && $result['available'];
         }
-        $this->showAccounts(['platforms' => $checked], $json);
+        $this->showAccounts(['accounts' => $checked], $json);
         if (!$json) {
             echo
                 ($ready ? 'All set on ' . $remote->url . '.' : 'Fix the accounts above, then run setup again.')
@@ -167,19 +169,22 @@ final class Application
                 || !in_array($words[0], ['check', 'enable', 'disable', 'remove'], true)
                 || array_key_exists('refresh', $options)
             ) {
-                throw new RuntimeException('Use accounts [check|enable|disable|remove SITE], or accounts --refresh.');
+                throw new RuntimeException(
+                    'Use accounts [check|enable|disable|remove ACCOUNT], or accounts --refresh.',
+                );
             }
-            [$action, $site] = $words;
-            self::site($site);
+            [$action, $account] = $words;
+            self::account($account);
+            $path = '/accounts/' . rawurlencode(strtolower($account));
             $reply = match ($action) {
-                'check' => ['platforms' => [$remote->request('POST', '/accounts/' . $site . '/check', [])]],
-                'enable', 'disable' => $remote->request('PATCH', '/accounts/' . $site, [
+                'check' => ['accounts' => [$remote->request('POST', $path . '/check', [])]],
+                'enable', 'disable' => $remote->request('PATCH', $path, [
                     'enabled' => $action === 'enable',
                 ]),
-                'remove' => $remote->request('DELETE', '/accounts/' . $site),
+                'remove' => $remote->request('DELETE', $path),
             };
         }
-        if (!is_array($reply['platforms'] ?? null)) {
+        if (!is_array($reply['accounts'] ?? null) && !is_array($reply['platforms'] ?? null)) {
             throw new RuntimeException('The server did not return Postslop accounts.');
         }
         $this->showAccounts($reply, $json);
@@ -192,7 +197,8 @@ final class Application
             $this->output($reply, true, '');
             return;
         }
-        foreach ($reply['platforms'] as $account) {
+        // An older server lists one account per site, under platforms.
+        foreach ($reply['accounts'] ?? $reply['platforms'] as $account) {
             $state = $account['available'] ?? false ? 'ready' : $account['reason'] ?? 'unavailable';
             echo ($account['label'] ?? $account['id']) . '  @' . ($account['handle'] ?? '') . '  ' . $state . PHP_EOL;
             if (is_string($account['detail'] ?? null) && $account['detail'] !== '') {
@@ -212,6 +218,16 @@ final class Application
     {
         if (!array_key_exists($site, BrowserSessions::SITES)) {
             throw new RuntimeException('Choose x, bluesky, dev-null, linkedin or threads.');
+        }
+    }
+
+    /** An account is site:handle, such as x:yourname, or a site while it holds one account. */
+    private static function account(string $account): void
+    {
+        [$site, $handle] = [...explode(':', $account, 2), null];
+        self::site(strtolower($site));
+        if ($handle !== null && preg_match('/^[A-Za-z0-9._-]{1,100}$/D', $handle) !== 1) {
+            throw new RuntimeException('Name the account as site:handle, such as x:yourname.');
         }
     }
 
@@ -267,9 +283,12 @@ final class Application
 
               cpx bangnokia/postslop setup [SITES] --to=https://YOUR_SERVER
               cpx bangnokia/postslop accounts [--refresh] --to=https://YOUR_SERVER
-              cpx bangnokia/postslop accounts check|enable|disable|remove SITE --to=https://YOUR_SERVER
+              cpx bangnokia/postslop accounts check|enable|disable|remove ACCOUNT --to=https://YOUR_SERVER
 
             Sites: x, bluesky, dev-null, linkedin, threads. Sign in in your browser first.
+            A site may hold several accounts. ACCOUNT is site:handle, such as x:yourname, or only the
+            site while it holds one. Import another account from a separate browser profile with
+            --profile, rather than signing out, which usually ends the session already sent.
             Setup asks for each handle; blank skips a site when no sites were named.
               --threads=HANDLE (or --x, --bluesky, --dev-null, --linkedin) skips that prompt
               --browser=chrome|firefox  Chrome on macOS is the default; Firefox also works on Linux

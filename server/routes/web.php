@@ -17,10 +17,13 @@ Route::get('/api/v1/mcp', McpApi::class);
 Route::delete('/api/v1/mcp', McpApi::class);
 
 Route::get('/api/v1/accounts', [PostsApi::class, 'accounts']);
-Route::post('/api/v1/accounts/{platform}/check', [PostsApi::class, 'checkAccount']);
+Route::post('/api/v1/accounts/{account}/check', [PostsApi::class, 'checkAccount']);
+// Imports the account signed in on this site, beside the site's other accounts.
 Route::put('/api/v1/accounts/{platform}', [PostsApi::class, 'importAccount']);
-Route::patch('/api/v1/accounts/{platform}', [PostsApi::class, 'changeAccount']);
-Route::delete('/api/v1/accounts/{platform}', [PostsApi::class, 'removeAccount']);
+Route::patch('/api/v1/accounts/{account}', [PostsApi::class, 'changeAccount']);
+Route::delete('/api/v1/accounts/{account}', [PostsApi::class, 'removeAccount']);
+Route::put('/api/v1/groups/{name}', [PostsApi::class, 'saveGroup']);
+Route::delete('/api/v1/groups/{name}', [PostsApi::class, 'removeGroup']);
 Route::get('/api/v1/posts', [PostsApi::class, 'index']);
 Route::post('/api/v1/posts', [PostsApi::class, 'store']);
 Route::get('/api/v1/posts/{id}', [PostsApi::class, 'show']);
