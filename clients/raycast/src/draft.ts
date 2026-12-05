@@ -18,6 +18,7 @@ export const platforms = [
   "dev-null",
   "linkedin",
   "threads",
+  "instagram",
 ] as const;
 export type Platform = (typeof platforms)[number];
 export const platformNames: Record<Platform, string> = {
@@ -26,6 +27,7 @@ export const platformNames: Record<Platform, string> = {
   "dev-null": "dev-null.sh",
   linkedin: "LinkedIn",
   threads: "Threads",
+  instagram: "Instagram",
 };
 
 // Where a post goes: an account's ID, its site and handle in lowercase, such as "x:bangnokia". Drafts saved before a

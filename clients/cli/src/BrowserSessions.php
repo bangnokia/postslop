@@ -17,6 +17,7 @@ final class BrowserSessions
         'dev-null' => 'dev-null.sh',
         'linkedin' => 'LinkedIn',
         'threads' => 'Threads',
+        'instagram' => 'Instagram',
     ];
 
     public static function read(string $browser, ?string $profile, array $handles): array
@@ -53,6 +54,7 @@ final class BrowserSessions
             'dev-null' => 'dev-null.sh',
             'linkedin' => 'linkedin.com',
             'threads' => 'threads.com',
+            'instagram' => 'instagram.com',
         ];
         $local = [];
         if (array_key_exists('bluesky', $handles)) {
@@ -82,7 +84,7 @@ final class BrowserSessions
                         ? [['origin' => 'https://bsky.app', 'localStorage' => $local]]
                         : [],
                 ];
-                if ($agent !== null && in_array($site, ['linkedin', 'threads'], true)) {
+                if ($agent !== null && in_array($site, ['linkedin', 'threads', 'instagram'], true)) {
                     $session['userAgent'] = $agent;
                 }
                 $accounts[$site] = ['handle' => $handle, 'cookieCount' => count($cookies), 'session' => $session];
@@ -97,7 +99,7 @@ final class BrowserSessions
         $required = match ($site) {
             'x' => $browser === 'chrome' ? ['auth_token', 'ct0', 'twid'] : ['auth_token', 'ct0'],
             'linkedin' => ['li_at', 'JSESSIONID'],
-            'threads' => ['sessionid', 'csrftoken', 'ds_user_id'],
+            'threads', 'instagram' => ['sessionid', 'csrftoken', 'ds_user_id'],
             default => [],
         };
         foreach ($required as $name) {

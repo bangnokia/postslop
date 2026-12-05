@@ -138,6 +138,16 @@ export function PlatformIcon({ platform, size = 20 }: { platform: Platform; size
         </svg>
       </span>
     );
+  if (platform === "instagram")
+    return (
+      <span className="platform platform-instagram" style={style} aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="5" />
+          <circle cx="12" cy="12" r="4" />
+          <path d="M17.5 6.5h.01" />
+        </svg>
+      </span>
+    );
   // dev-null.sh's own mark, from https://dev-null.sh/favicon.svg.
   return (
     <span className="platform platform-dev-null" style={style} aria-hidden="true">

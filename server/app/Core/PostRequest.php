@@ -263,6 +263,14 @@ final readonly class PostRequest
      */
     private static function sitesTake(array $sites, int $images, ?VideoAttachment $video): void
     {
+        $waiting = array_values(array_unique(array_intersect($sites, Platforms::NOT_PUBLISHING)));
+        if ($waiting !== []) {
+            throw Failure::invalid(
+                'Postslop cannot publish to '
+                . implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $waiting))
+                . ' yet. Remove it from the destinations.',
+            );
+        }
         $limit = $sites === [] ? self::MAX_IMAGES : Platforms::maxImages($sites);
         if ($images > $limit) {
             throw Failure::invalid('These destinations allow at most ' . $limit . ' images.');

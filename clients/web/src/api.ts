@@ -1,8 +1,8 @@
 // The types of /api/v1, as docs/api.md describes them.
 
-export type Platform = "x" | "bluesky" | "dev-null" | "linkedin" | "threads";
-export const PLATFORMS: Platform[] = ["x", "bluesky", "dev-null", "linkedin", "threads"];
-export const PLATFORM_NAMES: Record<Platform, string> = { x: "X", bluesky: "Bluesky", "dev-null": "dev-null.sh", linkedin: "LinkedIn", threads: "Threads" };
+export type Platform = "x" | "bluesky" | "dev-null" | "linkedin" | "threads" | "instagram";
+export const PLATFORMS: Platform[] = ["x", "bluesky", "dev-null", "linkedin", "threads", "instagram"];
+export const PLATFORM_NAMES: Record<Platform, string> = { x: "X", bluesky: "Bluesky", "dev-null": "dev-null.sh", linkedin: "LinkedIn", threads: "Threads", instagram: "Instagram" };
 
 // An account's ID: its site and its handle in lowercase, such as "x:example". A post written before its site held
 // an account names only the bare site, such as "x".
@@ -74,6 +74,8 @@ export interface Account {
   textLimit: number;
   // The longest video this site takes, in seconds; null when it takes no videos. Older servers leave it out.
   maxVideoSeconds?: number | null;
+  // False while Postslop cannot publish to this site yet; the composer leaves it out. Older servers leave it out.
+  publishing?: boolean;
 }
 
 // A site, with its limits and its accounts' IDs. A site without accounts is not connected and says how to add one.

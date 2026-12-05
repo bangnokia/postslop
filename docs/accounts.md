@@ -10,6 +10,8 @@ An account's ID is its site and handle in lowercase, such as `x:yourname`. Where
 
 For Threads, sign in at <https://www.threads.com/> and run `postslop setup threads --threads=YOUR_HANDLE`. Threads uses its own imported cookies through Crab's HTTP client, checks the signed-in identity, and supports text up to 500 characters and Postslop's usual maximum of four images. It appears in the web and Raycast composers and supports drafts and scheduling through the same core. See [Threads setup and limitations](threads.md).
 
+Instagram accounts can be imported and checked, but Postslop cannot publish to Instagram yet; see [Instagram](instagram.md).
+
 ## Several accounts on one site
 
 Postslop imports the account signed in on each site in the browser. To add another account on a site, sign in to it in a **separate browser profile** and import from that profile; an account with another handle is added beside the site's others:

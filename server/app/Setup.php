@@ -8,6 +8,7 @@ use App\Core\Publishing;
 use App\Jobs\PublishDuePosts;
 use App\Social\BlueskyPublisher;
 use App\Social\DevNullPublisher;
+use App\Social\InstagramPublisher;
 use App\Social\LinkedInPublisher;
 use App\Social\Publisher;
 use App\Social\SessionStore;
@@ -67,6 +68,11 @@ final class Setup implements Plugin
                         $account,
                     ),
                     'linkedin' => static fn(string $account): Publisher => new LinkedInPublisher(
+                        $http,
+                        $sessions,
+                        $account,
+                    ),
+                    'instagram' => static fn(string $account): Publisher => new InstagramPublisher(
                         $http,
                         $sessions,
                         $account,

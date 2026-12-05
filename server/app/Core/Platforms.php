@@ -6,7 +6,7 @@ namespace App\Core;
 
 final class Platforms
 {
-    public const array IDS = ['x', 'bluesky', 'dev-null', 'linkedin', 'threads'];
+    public const array IDS = ['x', 'bluesky', 'dev-null', 'linkedin', 'threads', 'instagram'];
 
     public const array LABELS = [
         'x' => 'X',
@@ -14,6 +14,7 @@ final class Platforms
         'dev-null' => 'dev-null.sh',
         'linkedin' => 'LinkedIn',
         'threads' => 'Threads',
+        'instagram' => 'Instagram',
     ];
 
     // Clients count characters with these; each publisher still enforces its site's own rule.
@@ -23,6 +24,7 @@ final class Platforms
         'dev-null' => 4000,
         'linkedin' => 3000,
         'threads' => 500,
+        'instagram' => 2200,
     ];
 
     // The largest image each site takes: its bytes, and where the site has one, its longest side or its pixel count.
@@ -42,6 +44,9 @@ final class Platforms
         'linkedin' => 600,
         'threads' => 300,
     ];
+
+    // Sites Postslop holds accounts for but cannot publish to yet: posts to them are refused before anything is saved.
+    public const array NOT_PUBLISHING = ['instagram'];
 
     // The shortest video a site takes, in seconds, where it has a minimum.
     public const array VIDEO_MIN_SECONDS = ['linkedin' => 3];
@@ -65,7 +70,11 @@ final class Platforms
 
     public static function maxImages(array $platforms): int
     {
-        return in_array('dev-null', $platforms, true) ? 3 : 4;
+        return match (true) {
+            array_intersect($platforms, self::NOT_PUBLISHING) !== [] => 0,
+            in_array('dev-null', $platforms, true) => 3,
+            default => 4,
+        };
     }
 
     /**

@@ -12,7 +12,18 @@ use RuntimeException;
 final class Application
 {
     public const VERSION = '0.1.0';
-    private const VALUES = ['to', 'token', 'browser', 'profile', 'x', 'bluesky', 'dev-null', 'linkedin', 'threads'];
+    private const VALUES = [
+        'to',
+        'token',
+        'browser',
+        'profile',
+        'x',
+        'bluesky',
+        'dev-null',
+        'linkedin',
+        'threads',
+        'instagram',
+    ];
     private const FLAGS = ['help', 'version', 'json', 'check-only', 'refresh'];
 
     public function run(array $arguments): int
@@ -285,12 +296,12 @@ final class Application
               cpx bangnokia/postslop accounts [--refresh] --to=https://YOUR_SERVER
               cpx bangnokia/postslop accounts check|enable|disable|remove ACCOUNT --to=https://YOUR_SERVER
 
-            Sites: x, bluesky, dev-null, linkedin, threads. Sign in in your browser first.
+            Sites: x, bluesky, dev-null, linkedin, threads, instagram. Sign in in your browser first.
             A site may hold several accounts. ACCOUNT is site:handle, such as x:yourname, or only the
             site while it holds one. Import another account from a separate browser profile with
             --profile, rather than signing out, which usually ends the session already sent.
             Setup asks for each handle; blank skips a site when no sites were named.
-              --threads=HANDLE (or --x, --bluesky, --dev-null, --linkedin) skips that prompt
+              --threads=HANDLE (or --x, --bluesky, --dev-null, --linkedin, --instagram) skips that prompt
               --browser=chrome|firefox  Chrome on macOS is the default; Firefox also works on Linux
               --profile=DIR            Choose a browser profile
               --check-only             Read browser sessions without sending or saving them

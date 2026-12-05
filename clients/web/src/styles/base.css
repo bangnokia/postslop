@@ -302,6 +302,10 @@ p {
   color: var(--linkedin);
 }
 
+.platform-instagram {
+  color: var(--instagram);
+}
+
 .platform-dev-null .ink {
   fill: var(--dev-null-ink);
 }

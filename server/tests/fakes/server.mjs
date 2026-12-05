@@ -1,9 +1,9 @@
-// Fake X, Bluesky, dev-null.sh, LinkedIn and Threads on one local port, for publishing checks
+// Fake X, Bluesky, dev-null.sh, LinkedIn, Threads and Instagram on one local port, for publishing checks
 // that run the real server without touching a real account:
 //
 //   node tests/fakes/server.mjs [--port=4900] [--browser]
 //
-// Each site lives under its own path: /x, /bluesky, /dev-null, /linkedin, /threads. --browser serves
+// Each site lives under its own path: /x, /bluesky, /dev-null, /linkedin, /threads, /instagram. --browser serves
 // X's website composer for the background browser worker instead of its HTTP API.
 // Every site also answers /__reset and /__stats.
 import { createServer } from 'node:http';
@@ -31,6 +31,7 @@ const sites = {
   'dev-null': require('./dev-null.cjs'),
   linkedin: require('./linkedin.cjs'),
   threads: require('./threads.cjs'),
+  instagram: require('./instagram.cjs'),
 };
 
 const server = createServer(async (request, response) => {

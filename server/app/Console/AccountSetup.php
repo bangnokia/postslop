@@ -28,9 +28,10 @@ final readonly class AccountSetup extends CliCommand
     public function description(): string
     {
         return <<<'TEXT'
-            Import your signed-in X, Bluesky, dev-null.sh, LinkedIn and Threads sessions from Chrome or Firefox
-            Usage: postslop setup [x] [bluesky] [dev-null] [linkedin] [threads] [--browser=chrome|firefox] [--x=HANDLE]
-                                  [--bluesky=HANDLE] [--dev-null=HANDLE] [--linkedin=HANDLE] [--threads=HANDLE]
+            Import your signed-in X, Bluesky, dev-null.sh, LinkedIn, Threads and Instagram sessions from Chrome or Firefox
+            Usage: postslop setup [x] [bluesky] [dev-null] [linkedin] [threads] [instagram] [--browser=chrome|firefox]
+                                  [--x=HANDLE] [--bluesky=HANDLE] [--dev-null=HANDLE] [--linkedin=HANDLE]
+                                  [--threads=HANDLE] [--instagram=HANDLE]
                                   [--profile=DIR] [--to=URL --token=TOKEN]
             Name sites to import only those; with none, each site's handle is asked for, and an empty
             answer skips that site. First check in the
@@ -42,7 +43,7 @@ final readonly class AccountSetup extends CliCommand
             Options:
               --browser=NAME chrome (default) or firefox. Chrome asks macOS once for
                              "Chrome Safe Storage" to decrypt its cookies: choose Allow
-              --x=HANDLE, --bluesky=HANDLE, --dev-null=HANDLE, --linkedin=HANDLE, --threads=HANDLE
+              --x=HANDLE, --bluesky=HANDLE, --dev-null=HANDLE, --linkedin=HANDLE, --threads=HANDLE, --instagram=HANDLE
                              The account signed in on each site; asked for when left out. LinkedIn's
                              handle is the name in your profile address, linkedin.com/in/NAME
               --profile=DIR  The profile folder (default: the browser's last used or default profile)
@@ -68,7 +69,7 @@ final readonly class AccountSetup extends CliCommand
         foreach ($sites as $site) {
             if (!array_key_exists($site, self::SITES)) {
                 throw Failure::invalid(
-                    'There is no ' . $site . ' site. Name x, bluesky, dev-null, linkedin or threads.',
+                    'There is no ' . $site . ' site. Name x, bluesky, dev-null, linkedin, threads or instagram.',
                 );
             }
         }

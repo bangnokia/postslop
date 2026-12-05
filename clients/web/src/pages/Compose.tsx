@@ -107,8 +107,9 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
     };
   }, [editing]);
 
-  // Only accounts that are set up and turned on are offered; a saved post keeps the accounts it was written for.
-  const offered = all.filter((account) => usable(account) || (editing && draft?.accounts.includes(account.id)));
+  // Only accounts that are set up, turned on and on a site Postslop publishes to are offered; a saved post keeps the
+  // accounts it was written for.
+  const offered = all.filter((account) => (usable(account) && account.publishing !== false) || (editing && draft?.accounts.includes(account.id)));
   // Destinations without an offered account show too, until the accounts are known or, on a saved post, as written.
   const rows = bySite([...offered.map((account) => account.id), ...(draft?.accounts ?? []).filter((id) => !offered.some((account) => account.id === id))]);
   useEffect(() => {

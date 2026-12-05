@@ -56,6 +56,7 @@
             "@php server/tests/groups.php",
             "@php server/tests/x-rejections.php",
             "@php server/tests/threads.php",
+            "@php server/tests/instagram.php",
             "@php server/tests/bluesky.php",
             "@php server/tests/linkedin.php"
         ],

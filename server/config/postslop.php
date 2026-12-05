@@ -24,4 +24,5 @@ return [
     'dev_null_url' => env('POSTSLOP_DEV_NULL_URL', 'https://dev-null.sh'),
     'linkedin_url' => env('POSTSLOP_LINKEDIN_URL', 'https://www.linkedin.com'),
     'threads_url' => env('POSTSLOP_THREADS_URL', 'https://www.threads.com'),
+    'instagram_url' => env('POSTSLOP_INSTAGRAM_URL', 'https://www.instagram.com'),
 ];

@@ -176,10 +176,12 @@ final readonly class Publishing
         ];
     }
 
-    /** @return array{maxImages: int, textLimit: ?int, maxVideoSeconds: ?int} */
+    /** @return array{publishing: bool, maxImages: int, textLimit: ?int, maxVideoSeconds: ?int} */
     private static function limits(string $site): array
     {
         return [
+            // False for a site Postslop holds accounts for but cannot publish to yet; composers leave it out.
+            'publishing' => !in_array($site, Platforms::NOT_PUBLISHING, true),
             'maxImages' => Platforms::maxImages([$site]),
             'textLimit' => Platforms::TEXT_LIMITS[$site] ?? null,
             // Null when the site takes no videos from Postslop.
@@ -197,7 +199,9 @@ final readonly class Publishing
     {
         $ids = array_values(array_filter($this->sessions->ids(), function (string $id): bool {
             $account = $this->sessions->summary($id);
-            return $account['connected'] && $account['enabled'];
+            return $account['connected']
+            && $account['enabled']
+            && !in_array(Platforms::site($id), Platforms::NOT_PUBLISHING, true);
         }));
         $sites = Platforms::sites($ids);
         $shared = array_unique(array_diff_assoc($sites, array_unique($sites)));
