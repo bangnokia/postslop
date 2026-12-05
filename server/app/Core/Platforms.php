@@ -43,10 +43,15 @@ final class Platforms
         'bluesky' => 180,
         'linkedin' => 600,
         'threads' => 300,
+        'instagram' => 180,
     ];
 
-    // Sites Postslop holds accounts for but cannot publish to yet: posts to them are refused before anything is saved.
-    public const array NOT_PUBLISHING = ['instagram'];
+    // The largest video each site takes from Postslop, in bytes, where it is more than the API's 20 MiB. A larger video
+    // reaches the core only by path, from the command line.
+    public const array VIDEO_BYTES = ['instagram' => 104_857_600];
+
+    // Sites that take only a video: Instagram, as a Reel.
+    public const array VIDEO_ONLY = ['instagram'];
 
     // The shortest video a site takes, in seconds, where it has a minimum.
     public const array VIDEO_MIN_SECONDS = ['linkedin' => 3];
@@ -71,10 +76,23 @@ final class Platforms
     public static function maxImages(array $platforms): int
     {
         return match (true) {
-            array_intersect($platforms, self::NOT_PUBLISHING) !== [] => 0,
+            array_intersect($platforms, self::VIDEO_ONLY) !== [] => 0,
             in_array('dev-null', $platforms, true) => 3,
             default => 4,
         };
+    }
+
+    /**
+     * The largest video, in bytes, all of these sites take.
+     *
+     * @param list<string> $platforms
+     */
+    public static function videoBytes(array $platforms): int
+    {
+        return min([
+            PHP_INT_MAX,
+            ...array_map(static fn(string $site): int => self::VIDEO_BYTES[$site] ?? 20_971_520, $platforms),
+        ]);
     }
 
     /**

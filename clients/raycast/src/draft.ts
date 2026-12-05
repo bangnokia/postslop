@@ -21,6 +21,10 @@ export const platforms = [
   "instagram",
 ] as const;
 export type Platform = (typeof platforms)[number];
+// Sites that take only a video, posted as a Reel; a new post leaves them unticked.
+const videoOnly: readonly Platform[] = ["instagram"];
+const defaultSites = () =>
+  platforms.filter((site) => !videoOnly.includes(site));
 export const platformNames: Record<Platform, string> = {
   x: "X",
   bluesky: "Bluesky",
@@ -142,7 +146,7 @@ export function hasContent(draft: Draft) {
   );
 }
 
-export function newDraft(destinations: string[] = [...platforms]): Draft {
+export function newDraft(destinations: string[] = defaultSites()): Draft {
   return {
     requestId: randomUUID(),
     text: "",
@@ -255,6 +259,7 @@ export function cleanPostURL(value?: string): string | undefined {
         "www.linkedin.com",
         "www.threads.com",
         "threads.com",
+        "www.instagram.com",
       ].includes(url.hostname)
     )
       return;
@@ -288,7 +293,7 @@ export class DraftStore {
   // The last accounts chosen; older versions saved sites, and every site stands for its only account by default.
   preferredAccounts(): string[] {
     const path = join(this.directory, "destinations.json");
-    if (!existsSync(path)) return [...platforms];
+    if (!existsSync(path)) return defaultSites();
     const value: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (!Array.isArray(value) || !value.every(isDestination))
       throw new Error(

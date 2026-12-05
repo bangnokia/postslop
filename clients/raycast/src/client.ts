@@ -16,8 +16,6 @@ export interface Account {
   // Set up and turned on in Postslop.
   connected: boolean;
   enabled: boolean;
-  // False while Postslop cannot publish to this site yet. Older servers leave it out.
-  publishing?: boolean;
 }
 
 export interface ServerStatus {

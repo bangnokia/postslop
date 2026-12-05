@@ -25,4 +25,6 @@ return [
     'linkedin_url' => env('POSTSLOP_LINKEDIN_URL', 'https://www.linkedin.com'),
     'threads_url' => env('POSTSLOP_THREADS_URL', 'https://www.threads.com'),
     'instagram_url' => env('POSTSLOP_INSTAGRAM_URL', 'https://www.instagram.com'),
+    // Instagram's upload service, which takes a Reel's video before it is posted.
+    'instagram_upload_url' => env('POSTSLOP_INSTAGRAM_UPLOAD_URL', 'https://i.instagram.com'),
 ];

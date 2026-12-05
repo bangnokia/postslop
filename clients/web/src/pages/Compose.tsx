@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, bySite, destinationName, handleOf, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, siteOf, withAccount, type Account, type AccountId, type NewImage, type NewVideo, type Platform, type Post, type PostInput } from "../api";
+import { api, ApiError, bySite, destinationName, handleOf, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, VIDEO_ONLY, siteOf, withAccount, type Account, type AccountId, type NewImage, type NewVideo, type Platform, type Post, type PostInput } from "../api";
 import { Icon } from "../components/icons";
 import { asAccounts, base64ToBlob, blankDraft, clock, isVideoFile, length, loadDraft, prepareImage, prepareVideo, saveDraft, toIso, toLocalInput, uuid, when, type LocalDraft } from "../compose";
 import { PageHeader, useShell } from "../shell";
@@ -91,8 +91,8 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
       }
       const saved = await loadDraft().catch(() => undefined);
       if (!live) return;
-      // A new post goes to each site's only account; the user picks among several.
-      const next = saved ?? blankDraft([...PLATFORMS]);
+      // A new post goes to each site's only account, except a site that takes only a video; the user picks among several.
+      const next = saved ?? blankDraft(PLATFORMS.filter((platform) => !VIDEO_ONLY.includes(platform)));
       // A day picked on the calendar schedules the draft for then.
       setDraft(at ? { ...next, scheduledAt: toLocalInput(at.toISOString()) } : next);
       if (saved?.text || saved?.images.length || saved?.video) setNotice({ text: saved.video ? "Draft restored, including its video." : "Draft restored, including images." });
@@ -107,9 +107,8 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
     };
   }, [editing]);
 
-  // Only accounts that are set up, turned on and on a site Postslop publishes to are offered; a saved post keeps the
-  // accounts it was written for.
-  const offered = all.filter((account) => (usable(account) && account.publishing !== false) || (editing && draft?.accounts.includes(account.id)));
+  // Only accounts that are set up and turned on are offered; a saved post keeps the accounts it was written for.
+  const offered = all.filter((account) => usable(account) || (editing && draft?.accounts.includes(account.id)));
   // Destinations without an offered account show too, until the accounts are known or, on a saved post, as written.
   const rows = bySite([...offered.map((account) => account.id), ...(draft?.accounts ?? []).filter((id) => !offered.some((account) => account.id === id))]);
   useEffect(() => {

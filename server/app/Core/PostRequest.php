@@ -17,6 +17,9 @@ final readonly class PostRequest
     public const int MAX_IMAGE_BYTES = 5_242_880;
     // A video this size, sent as base64 in JSON and decoded, still fits a 128 MB PHP worker.
     public const int MAX_VIDEO_BYTES = 20_971_520;
+    // A video file named by path on the command line never travels as JSON, so it may be larger, up to the site's own
+    // limit (Platforms::VIDEO_BYTES).
+    public const int MAX_VIDEO_FILE_BYTES = 104_857_600;
     public const array MODES = ['now', 'draft', 'schedule'];
     // A group's name, such as "personal" or "rebitplay".
     public const string GROUP_NAME = '/^[a-z0-9][a-z0-9-]{0,39}$/D';
@@ -67,6 +70,9 @@ final readonly class PostRequest
      */
     public function to(array $destinations): self
     {
+        if ($this->video === null) {
+            self::needsVideo(Platforms::sites($destinations));
+        }
         self::sitesTake(Platforms::sites($destinations), count($this->images), $this->video);
         sort($destinations);
         return new self(
@@ -102,10 +108,10 @@ final readonly class PostRequest
             if (str_contains($path, "\0") || str_contains($path, '://') || !is_file($path) || !is_readable($path)) {
                 throw Failure::invalid('Cannot read the ' . $kind . ' ' . $path . '.');
             }
-            if (filesize($path) > self::maxBytes($kind)) {
+            if (filesize($path) > ($kind === 'video' ? self::MAX_VIDEO_FILE_BYTES : self::MAX_IMAGE_BYTES)) {
                 throw Failure::invalid(
                     $kind === 'video'
-                        ? 'The video ' . basename($path) . ' exceeds 20 MiB. Compress it first.'
+                        ? 'The video ' . basename($path) . ' exceeds 100 MiB.'
                         : 'The image ' . basename($path) . ' exceeds 5 MiB. Resize it first.',
                 );
             }
@@ -178,6 +184,10 @@ final readonly class PostRequest
         $scheduledAt = self::scheduledAt($mode, $data['scheduledAt'] ?? null);
         if (!is_array($uploads) || !array_is_list($uploads)) {
             throw Failure::invalid('Send the images as a list.');
+        }
+        // A site that takes only a video says so before any count of images.
+        if ($videoUpload === null) {
+            self::needsVideo($sites);
         }
         // Until a group is expanded its sites are unknown; their own limits are checked then.
         self::sitesTake($sites, count($uploads), null);
@@ -263,14 +273,6 @@ final readonly class PostRequest
      */
     private static function sitesTake(array $sites, int $images, ?VideoAttachment $video): void
     {
-        $waiting = array_values(array_unique(array_intersect($sites, Platforms::NOT_PUBLISHING)));
-        if ($waiting !== []) {
-            throw Failure::invalid(
-                'Postslop cannot publish to '
-                . implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $waiting))
-                . ' yet. Remove it from the destinations.',
-            );
-        }
         $limit = $sites === [] ? self::MAX_IMAGES : Platforms::maxImages($sites);
         if ($images > $limit) {
             throw Failure::invalid('These destinations allow at most ' . $limit . ' images.');
@@ -279,6 +281,16 @@ final readonly class PostRequest
             return;
         }
         $seconds = self::takeVideos($sites);
+        $bytes = Platforms::videoBytes($sites);
+        if (strlen($video->bytes) > $bytes) {
+            throw Failure::invalid(
+                'These destinations take videos up to '
+                . intdiv($bytes, 1_048_576)
+                . ' MiB; this one is '
+                . round(strlen($video->bytes) / 1_048_576, 1)
+                . ' MiB.',
+            );
+        }
         $shortest = max([
             0,
             ...array_map(static fn(string $site): int => Platforms::VIDEO_MIN_SECONDS[$site] ?? 0, $sites),
@@ -295,6 +307,24 @@ final readonly class PostRequest
                 . '; this one runs '
                 . self::clock(intdiv($video->milliseconds + 999, 1000))
                 . '.',
+            );
+        }
+    }
+
+    /**
+     * Refuses a post without a video when one of these sites takes only a video.
+     *
+     * @param list<string> $sites
+     */
+    private static function needsVideo(array $sites): void
+    {
+        $only = array_values(array_unique(array_intersect($sites, Platforms::VIDEO_ONLY)));
+        if ($only !== []) {
+            throw Failure::invalid(
+                implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $only))
+                . ' takes only one video, posted as a Reel, with no images. Attach a video or remove '
+                . implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $only))
+                . ' from the destinations.',
             );
         }
     }
@@ -355,8 +385,8 @@ final readonly class PostRequest
     {
         $bytes = $read($upload, 'video');
         $alt = $upload['alt'] ?? '';
-        if ($bytes === '' || strlen($bytes) > self::MAX_VIDEO_BYTES) {
-            throw Failure::invalid('The video data is invalid or exceeds 20 MiB.');
+        if ($bytes === '' || strlen($bytes) > self::MAX_VIDEO_FILE_BYTES) {
+            throw Failure::invalid('The video data is invalid or exceeds 100 MiB.');
         }
         if (!is_string($alt) || mb_strlen($alt) > 1000) {
             throw Failure::invalid('Video descriptions must contain at most 1,000 characters.');

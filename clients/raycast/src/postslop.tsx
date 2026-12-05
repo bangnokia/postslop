@@ -209,16 +209,10 @@ export default function Postslop() {
     }
   }
 
-  // Only accounts that are set up, turned on and on a site Postslop publishes to are offered; until Postslop
-  // answers, the draft's own.
+  // Only accounts that are set up and turned on are offered; until Postslop answers, the draft's own.
   const offered = server
     ? server.accounts
-        .filter(
-          (account) =>
-            account.connected &&
-            account.enabled &&
-            account.publishing !== false,
-        )
+        .filter((account) => account.connected && account.enabled)
         .map((account) => account.id)
     : (draft?.accounts ?? []);
   // Groups with an account to offer, and the one the chosen accounts make up.
