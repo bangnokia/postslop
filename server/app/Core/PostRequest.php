@@ -6,6 +6,7 @@ namespace App\Core;
 
 use App\Social\ImageAttachment;
 use App\Social\VideoAttachment;
+use App\Social\YouTubePublisher;
 
 // Keep validation at the input boundary, with explicit errors for each invalid shape.
 // @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods,halstead
@@ -73,6 +74,7 @@ final readonly class PostRequest
         if ($this->video === null) {
             self::needsVideo(Platforms::sites($destinations));
         }
+        self::titleFor(Platforms::sites($destinations), $this->text);
         self::sitesTake(Platforms::sites($destinations), count($this->images), $this->video);
         sort($destinations);
         return new self(
@@ -189,6 +191,7 @@ final readonly class PostRequest
         if ($videoUpload === null) {
             self::needsVideo($sites);
         }
+        self::titleFor($sites, $text);
         // Until a group is expanded its sites are unknown; their own limits are checked then.
         self::sitesTake($sites, count($uploads), null);
         if ($videoUpload !== null && !is_array($videoUpload)) {
@@ -308,6 +311,22 @@ final readonly class PostRequest
                 . self::clock(intdiv($video->milliseconds + 999, 1000))
                 . '.',
             );
+        }
+    }
+
+    /**
+     * Refuses a post to YouTube whose first line, the video's title, or the rest, its description, YouTube would refuse.
+     *
+     * @param list<string> $sites
+     */
+    private static function titleFor(array $sites, string $text): void
+    {
+        if (!in_array('youtube', $sites, true)) {
+            return;
+        }
+        $problem = YouTubePublisher::problem(...YouTubePublisher::split($text));
+        if ($problem !== null) {
+            throw Failure::invalid($problem);
         }
     }
 

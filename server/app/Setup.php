@@ -79,9 +79,11 @@ final class Setup implements Plugin
                         $account,
                     ),
                     'youtube' => static fn(string $account): Publisher => new YouTubePublisher(
-                        $http,
                         $sessions,
                         $account,
+                        config('postslop.node_binary'),
+                        config('postslop.youtube_browser_worker'),
+                        config('postslop.youtube_browser_profile'),
                     ),
                     'threads' => static fn(string $account): Publisher => new ThreadsPublisher(
                         $http,
@@ -98,6 +100,10 @@ final class Setup implements Plugin
                 [
                     'x' => static fn(string $account): string => XBrowserPublisher::profile(
                         config('postslop.x_browser_profile'),
+                        $account,
+                    ),
+                    'youtube' => static fn(string $account): string => YouTubePublisher::profile(
+                        config('postslop.youtube_browser_profile'),
                         $account,
                     ),
                 ],

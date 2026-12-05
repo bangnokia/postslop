@@ -10,7 +10,7 @@ An account's ID is its site and handle in lowercase, such as `x:yourname`. Where
 
 For Threads, sign in at <https://www.threads.com/> and run `postslop setup threads --threads=YOUR_HANDLE`. Threads uses its own imported cookies through Crab's HTTP client, checks the signed-in identity, and supports text up to 500 characters and Postslop's usual maximum of four images. It appears in the web and Raycast composers and supports drafts and scheduling through the same core. See [Threads setup and limitations](threads.md).
 
-Instagram takes one video per post, as a Reel; see [Instagram](instagram.md). YouTube channels can be imported and checked, and Shorts upload is next; see [YouTube](youtube.md).
+Instagram takes one video per post, as a Reel; see [Instagram](instagram.md). YouTube takes one video per post, a Short when it is vertical and short, and needs a session imported from Firefox; see [YouTube](youtube.md).
 
 ## Several accounts on one site
 
