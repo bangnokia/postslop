@@ -1,10 +1,10 @@
 // The types of /api/v1, as docs/api.md describes them.
 
-export type Platform = "x" | "bluesky" | "dev-null" | "linkedin" | "threads" | "instagram";
-export const PLATFORMS: Platform[] = ["x", "bluesky", "dev-null", "linkedin", "threads", "instagram"];
+export type Platform = "x" | "bluesky" | "dev-null" | "linkedin" | "threads" | "instagram" | "youtube";
+export const PLATFORMS: Platform[] = ["x", "bluesky", "dev-null", "linkedin", "threads", "instagram", "youtube"];
 // Sites that take only a video, posted as a Reel; a new post leaves them unticked.
-export const VIDEO_ONLY: Platform[] = ["instagram"];
-export const PLATFORM_NAMES: Record<Platform, string> = { x: "X", bluesky: "Bluesky", "dev-null": "dev-null.sh", linkedin: "LinkedIn", threads: "Threads", instagram: "Instagram" };
+export const VIDEO_ONLY: Platform[] = ["instagram", "youtube"];
+export const PLATFORM_NAMES: Record<Platform, string> = { x: "X", bluesky: "Bluesky", "dev-null": "dev-null.sh", linkedin: "LinkedIn", threads: "Threads", instagram: "Instagram", youtube: "YouTube" };
 
 // An account's ID: its site and its handle in lowercase, such as "x:example". A post written before its site held
 // an account names only the bare site, such as "x".
@@ -283,7 +283,7 @@ export function cleanUrl(value?: string): string | undefined {
   if (!value) return;
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || !["x.com", "bsky.app", "dev-null.sh", "www.linkedin.com", "www.threads.com", "threads.com", "www.instagram.com"].includes(url.hostname)) return;
+    if (url.protocol !== "https:" || !["x.com", "bsky.app", "dev-null.sh", "www.linkedin.com", "www.threads.com", "threads.com", "www.instagram.com", "www.youtube.com", "youtube.com"].includes(url.hostname)) return;
     for (const key of [...url.searchParams.keys()]) if (key.startsWith("utm_")) url.searchParams.delete(key);
     return url.href;
   } catch {

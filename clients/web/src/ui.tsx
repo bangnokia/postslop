@@ -148,6 +148,14 @@ export function PlatformIcon({ platform, size = 20 }: { platform: Platform; size
         </svg>
       </span>
     );
+  if (platform === "youtube")
+    return (
+      <span className="platform platform-youtube" style={style} aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.7 15V9l5.8 3-5.8 3Z" />
+        </svg>
+      </span>
+    );
   // dev-null.sh's own mark, from https://dev-null.sh/favicon.svg.
   return (
     <span className="platform platform-dev-null" style={style} aria-hidden="true">

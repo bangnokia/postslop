@@ -15,6 +15,7 @@ use App\Social\SessionStore;
 use App\Social\ThreadsPublisher;
 use App\Social\XBrowserPublisher;
 use App\Social\XPublisher;
+use App\Social\YouTubePublisher;
 use Crab\Contracts\Cache\Cache;
 use Crab\Contracts\Container\Container;
 use Crab\Contracts\Database\Database;
@@ -73,6 +74,11 @@ final class Setup implements Plugin
                         $account,
                     ),
                     'instagram' => static fn(string $account): Publisher => new InstagramPublisher(
+                        $http,
+                        $sessions,
+                        $account,
+                    ),
+                    'youtube' => static fn(string $account): Publisher => new YouTubePublisher(
                         $http,
                         $sessions,
                         $account,

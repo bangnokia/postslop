@@ -19,10 +19,11 @@ export const platforms = [
   "linkedin",
   "threads",
   "instagram",
+  "youtube",
 ] as const;
 export type Platform = (typeof platforms)[number];
 // Sites that take only a video, posted as a Reel; a new post leaves them unticked.
-const videoOnly: readonly Platform[] = ["instagram"];
+const videoOnly: readonly Platform[] = ["instagram", "youtube"];
 const defaultSites = () =>
   platforms.filter((site) => !videoOnly.includes(site));
 export const platformNames: Record<Platform, string> = {
@@ -32,6 +33,7 @@ export const platformNames: Record<Platform, string> = {
   linkedin: "LinkedIn",
   threads: "Threads",
   instagram: "Instagram",
+  youtube: "YouTube",
 };
 
 // Where a post goes: an account's ID, its site and handle in lowercase, such as "x:bangnokia". Drafts saved before a
@@ -260,6 +262,8 @@ export function cleanPostURL(value?: string): string | undefined {
         "www.threads.com",
         "threads.com",
         "www.instagram.com",
+        "www.youtube.com",
+        "youtube.com",
       ].includes(url.hostname)
     )
       return;

@@ -306,6 +306,10 @@ p {
   color: var(--instagram);
 }
 
+.platform-youtube {
+  color: var(--youtube);
+}
+
 .platform-dev-null .ink {
   fill: var(--dev-null-ink);
 }

@@ -322,7 +322,7 @@ final readonly class PostRequest
         if ($only !== []) {
             throw Failure::invalid(
                 implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $only))
-                . ' takes only one video, posted as a Reel, with no images. Attach a video or remove '
+                . ' takes only one video, with no images. Attach a video or remove '
                 . implode(', ', array_map(static fn(string $site): string => Platforms::LABELS[$site], $only))
                 . ' from the destinations.',
             );

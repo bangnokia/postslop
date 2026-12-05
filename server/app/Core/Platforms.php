@@ -6,7 +6,7 @@ namespace App\Core;
 
 final class Platforms
 {
-    public const array IDS = ['x', 'bluesky', 'dev-null', 'linkedin', 'threads', 'instagram'];
+    public const array IDS = ['x', 'bluesky', 'dev-null', 'linkedin', 'threads', 'instagram', 'youtube'];
 
     public const array LABELS = [
         'x' => 'X',
@@ -15,6 +15,7 @@ final class Platforms
         'linkedin' => 'LinkedIn',
         'threads' => 'Threads',
         'instagram' => 'Instagram',
+        'youtube' => 'YouTube',
     ];
 
     // Clients count characters with these; each publisher still enforces its site's own rule.
@@ -25,6 +26,8 @@ final class Platforms
         'linkedin' => 3000,
         'threads' => 500,
         'instagram' => 2200,
+        // A YouTube video's title is the post's first line, up to 100 characters; the rest is its description.
+        'youtube' => 5000,
     ];
 
     // The largest image each site takes: its bytes, and where the site has one, its longest side or its pixel count.
@@ -44,14 +47,16 @@ final class Platforms
         'linkedin' => 600,
         'threads' => 300,
         'instagram' => 180,
+        // A Short: YouTube files a vertical or square video up to three minutes under Shorts by itself.
+        'youtube' => 180,
     ];
 
     // The largest video each site takes from Postslop, in bytes, where it is more than the API's 20 MiB. A larger video
     // reaches the core only by path, from the command line.
-    public const array VIDEO_BYTES = ['instagram' => 104_857_600];
+    public const array VIDEO_BYTES = ['instagram' => 104_857_600, 'youtube' => 104_857_600];
 
-    // Sites that take only a video: Instagram, as a Reel.
-    public const array VIDEO_ONLY = ['instagram'];
+    // Sites that take only a video: Instagram, as a Reel, and YouTube, as a Short.
+    public const array VIDEO_ONLY = ['instagram', 'youtube'];
 
     // The shortest video a site takes, in seconds, where it has a minimum.
     public const array VIDEO_MIN_SECONDS = ['linkedin' => 3];

@@ -147,7 +147,7 @@ try {
     instagram_check(
         str_contains(
             (string) $refusal(['images' => [['data' => base64_encode($png), 'alt' => '']]])?->getMessage(),
-            'Instagram takes only one video, posted as a Reel, with no images',
+            'Instagram takes only one video, with no images',
         ),
         'Images were taken for Instagram, or refused unclearly',
     );
