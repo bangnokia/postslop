@@ -14,6 +14,7 @@ function stateOf(account?: Account, missing = false): State {
   if (!account) return "checking";
   if (!account.connected) return "missing";
   if (!account.enabled) return "off";
+  if (account.checking) return "checking";
   return account.available ? "ready" : "attention";
 }
 
@@ -29,24 +30,20 @@ function setupCommand(platform?: Platform, options = "") {
 
 export function AccountsPage({ accounts }: { accounts: AccountState }) {
   const [busy, setBusy] = useState<AccountId>();
-  const [checking, setChecking] = useState<Set<AccountId>>(new Set());
   const [error, setError] = useState<string>();
-  const changing = accounts.checking || busy !== undefined || checking.size > 0;
+  const changing = accounts.checking || busy !== undefined;
   const listing = accounts.accounts;
 
+  // The server answers at once and checks the account on its queue; the account list polls for the result.
   async function check(id: AccountId) {
-    setChecking((current) => new Set(current).add(id));
+    setBusy(id);
     setError(undefined);
     try {
       accounts.replaceAccount(await api.checkAccount(id));
     } catch (reason) {
       setError(`${destinationName(id)}: ${(reason as Error).message}`);
     } finally {
-      setChecking((current) => {
-        const next = new Set(current);
-        next.delete(id);
-        return next;
-      });
+      setBusy(undefined);
     }
   }
 
@@ -147,12 +144,12 @@ export function AccountsPage({ accounts }: { accounts: AccountState }) {
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      disabled={accounts.checking || busy !== undefined || checking.has(account.id) || !account.enabled}
+                      disabled={busy !== undefined || Boolean(account.checking) || !account.enabled}
                       aria-label={`Check ${name}`}
                       title={account.enabled ? "Check only this account" : "Turn on this account to check it"}
                       onClick={() => check(account.id)}
                     >
-                      <Icon name="refresh" size={14} /> {checking.has(account.id) ? "Checking…" : "Check again"}
+                      <Icon name="refresh" size={14} /> {account.checking || busy === account.id ? "Checking…" : "Check again"}
                     </button>
                     <button
                       type="button"

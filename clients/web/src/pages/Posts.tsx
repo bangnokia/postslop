@@ -93,7 +93,7 @@ export function Posts({ filter, accounts }: { filter?: string; accounts: Account
         <div className="toolbar">
           <nav className="segmented filter-tabs" aria-label="Filter posts">
             {FILTERS.map((item) => (
-              <a key={item.id} href={item.id === "all" ? "#/posts" : `#/posts/filter/${item.id}`} aria-current={item.id === active.id ? "page" : undefined}>
+              <a key={item.id} href={item.id === "all" ? "/posts" : `/posts/filter/${item.id}`} aria-current={item.id === active.id ? "page" : undefined}>
                 {item.label}
               </a>
             ))}

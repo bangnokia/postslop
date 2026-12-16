@@ -16,17 +16,22 @@ const server = createServer(async (req, res) => {
   if (req.headers.authorization !== 'Bearer fixture-client-token') return send(res, 401, { error: { message: 'fixture-client-token' } });
   if (scenario === 'error') return send(res, 500, { error: { message: 'fixture-client-secret fixture-client-token' } });
   if (url.pathname === '/api/v1/posts') return send(res, 200, { posts: [] });
-  if (url.pathname === '/api/v1/accounts' && req.method === 'GET') return send(res, 200, { platforms: [account()] });
+  // A server that checks accounts in the background answers with the account checking, then lists its result.
+  const checking = () => ({ ...account('threads:tester'), available: false, reason: 'Checking this session…', checking: true });
+  if (url.pathname === '/api/v1/accounts' && req.method === 'GET') {
+    return send(res, 200, scenario === 'queued' ? { accounts: [{ ...account('threads:tester'), checking: false }] } : { platforms: [account()] });
+  }
   if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
     if (req.headers['content-type'] !== 'application/json') return send(res, 415, {});
   }
   if (url.pathname === '/api/v1/accounts/threads/check') return send(res, 200, account());
-  if (url.pathname === '/api/v1/accounts/threads%3Atester/check') return send(res, 200, account('threads:tester'));
+  if (url.pathname === '/api/v1/accounts/threads%3Atester/check') return send(res, 200, scenario === 'queued' ? checking() : account('threads:tester'));
   if (url.pathname === '/api/v1/accounts/threads' && req.method === 'PUT') {
     const input = JSON.parse(raw);
     if (input.handle !== 'tester' || input.source !== 'firefox' || input.session.cookies.length !== 3
       || !input.session.cookies.some(c => c.name === 'sessionid' && c.value === 'fixture-client-secret')) return send(res, 422, {});
     // A server where a site holds several accounts lists them by ID; its site entry shows another account here.
+    if (scenario === 'queued') return send(res, 200, { accounts: [checking()] });
     if (scenario === 'several') {
       return send(res, 200, { accounts: [{ ...account('threads:other'), handle: 'other' }, account('threads:tester')],
         platforms: [{ ...account(), handle: 'other' }] });

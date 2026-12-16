@@ -127,12 +127,22 @@ final class Application
         }
         $checked = [];
         $ready = true;
+        $reply = [];
+        $ids = [];
         foreach ($report['accounts'] as $site => $account) {
             $reply = $remote->request('PUT', '/accounts/' . $site, [
                 'handle' => $account['handle'],
                 'session' => $account['session'],
                 'source' => $browser,
             ]);
+            $ids[] = $site . ':' . strtolower($account['handle']);
+        }
+        $reply = $remote->settled($reply, $ids, static function () use ($json): void {
+            if (!$json) {
+                echo 'Waiting for the server to check the session…' . PHP_EOL;
+            }
+        });
+        foreach ($report['accounts'] as $site => $account) {
             // A server where a site may hold several accounts lists each under site:handle; an older one, each site.
             $id = $site . ':' . strtolower($account['handle']);
             $result = null;
@@ -198,6 +208,21 @@ final class Application
         }
         if (!is_array($reply['accounts'] ?? null) && !is_array($reply['platforms'] ?? null)) {
             throw new RuntimeException('The server did not return Postslop accounts.');
+        }
+        // A check names its one account; a removal leaves nothing to wait for; the others wait for every account.
+        $only = $words !== [] && $words[0] === 'check' ? $reply['accounts'][0]['id'] ?? null : null;
+        if ($words === [] || $words[0] !== 'remove') {
+            $reply = $remote->settled($reply, $only === null ? null : [$only], static function () use ($json): void {
+                if (!$json) {
+                    echo 'Waiting for the server to check the session…' . PHP_EOL;
+                }
+            });
+        }
+        if ($only !== null) {
+            $reply = ['accounts' => array_values(array_filter(
+                $reply['accounts'] ?? [],
+                static fn(mixed $item): bool => is_array($item) && ($item['id'] ?? null) === $only,
+            ))];
         }
         $this->showAccounts($reply, $json);
         return 0;

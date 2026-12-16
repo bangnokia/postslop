@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, destinationName, inFlight, postAccounts, postTime, type Post } from "../api";
 import { Icon } from "../components/icons";
 import { PageHeader, useShell } from "../shell";
-import { PlatformIcon, usePolling, usePostsChanged } from "../ui";
+import { go, PlatformIcon, usePolling, usePostsChanged } from "../ui";
 
 type View = "month" | "week";
 
@@ -87,10 +87,10 @@ export function Calendar({ view }: { view: View }) {
           </button>
         </div>
         <nav className="segmented" aria-label="Calendar view">
-          <a href="#/calendar" aria-current={view === "month" ? "page" : undefined}>
+          <a href="/calendar" aria-current={view === "month" ? "page" : undefined}>
             Month
           </a>
-          <a href="#/calendar/week" aria-current={view === "week" ? "page" : undefined}>
+          <a href="/calendar/week" aria-current={view === "week" ? "page" : undefined}>
             Week
           </a>
         </nav>
@@ -110,7 +110,7 @@ export function Calendar({ view }: { view: View }) {
             onOpen={shell.openPost}
             onMore={(day) => {
               setAnchor(day);
-              window.location.hash = "#/calendar/week";
+              go("/calendar/week");
             }}
           />
         ) : (

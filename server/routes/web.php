@@ -10,6 +10,8 @@ use Crab\Route;
 
 // The web client, built by clients/web into public/.
 Route::get('/', Home::class);
+// The client's own pages, which it routes by path.
+Route::get('/{page:(?:calendar|compose|posts|accounts)(?:/[^?#]*)?}', Home::class);
 Route::get('/assets/{file}', WebAsset::class);
 
 Route::post('/api/v1/mcp', McpApi::class);

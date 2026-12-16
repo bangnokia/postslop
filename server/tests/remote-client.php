@@ -89,6 +89,13 @@ try {
         $reset($scenario);
         client_check($run([...$setup, ...$connection])[0] === 2 && count($stats()) === 1, 'Unsafe response was followed, retried, or accepted');
     }
+    // A server that checks in the background is asked again until the imported account has been checked.
+    $reset('queued');
+    [$code, $out, $err] = $run([...$setup, ...$connection]);
+    client_check($code === 0 && json_decode($out, true)['accounts'][0]['available'], 'Import did not wait for the check: ' . $err . $out);
+    client_check(array_column($stats(), 'path') === ['/api/v1/posts?limit=1', '/api/v1/accounts/threads', '/api/v1/accounts'], 'Import did not ask for the check\'s result');
+    [$code, $out] = $run(['accounts', 'check', 'threads:tester', '--json', ...$connection]);
+    client_check($code === 0 && json_decode($out, true)['accounts'][0]['available'] && count(json_decode($out, true)['accounts']) === 1, 'Check did not wait for its result');
     // A server holding several Threads accounts answers with the imported one by its ID.
     $reset('several');
     [$code, $out] = $run([...$setup, ...$connection]);

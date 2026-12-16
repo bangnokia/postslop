@@ -270,6 +270,10 @@ async function publish(page, input, handle, markSubmitted, diagnostic) {
   await composer.press('ControlOrMeta+A');
   await composer.press('Backspace');
   const lines = input.text.split(/\r?\n/);
+  // X's editor loses a character that Playwright inserts directly, such as an emoji or a curly quote, when it is one of
+  // the editor's first two characters. Two typed letters come first and are deleted once the text is in.
+  const lead = /^[\x20-\x7e]{0,1}[^\x20-\x7e]/.test(lines[0]) ? 'xx' : '';
+  lines[0] = lead + lines[0];
   for (let index = 0; index < lines.length; index += 1) {
     if (index) {
       await composer.press('Shift+Enter');
@@ -279,6 +283,12 @@ async function publish(page, input, handle, markSubmitted, diagnostic) {
       await composer.press('ArrowRight');
     }
     await composer.pressSequentially(lines[index]);
+  }
+  if (lead) {
+    await composer.press('ControlOrMeta+A');
+    await composer.press('ArrowLeft');
+    await composer.press('Delete');
+    await composer.press('Delete');
   }
   if (input.text.trim()) await composerDialog.getByText(/^What['’]s happening\?$/)
     .waitFor({ state: 'hidden', timeout: 5000 });

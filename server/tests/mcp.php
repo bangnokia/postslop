@@ -179,11 +179,20 @@ try {
             'Invalid tool schema',
         );
     }
-    mcp_call($api, 'postslop_accounts')->assertJson('result.structuredContent.platforms.0.handle', 'fixture');
+    // Accounts are checked on their sites' queues: the tools answer at once, and listing again gives the result.
+    $consumer = $app->container->get(Consumer::class);
+    mcp_call($api, 'postslop_accounts')
+        ->assertJson('result.structuredContent.platforms.0.handle', 'fixture')
+        ->assertJson('result.structuredContent.accounts.0.checking', true);
+    mcp_check($consumer->runNext(['bluesky']) && $publisher->checks === 1, 'Listing accounts did not check them on the queue');
+    mcp_call($api, 'postslop_accounts')
+        ->assertJson('result.structuredContent.accounts.0.available', true)
+        ->assertJson('result.structuredContent.accounts.0.checking', false);
     mcp_call($api, 'postslop_check_account', [
         'account' => 'bluesky',
-    ])->assertJson('result.structuredContent.available', true);
-    mcp_check($publisher->checks === 2, 'Account check did not refresh');
+    ])->assertJson('result.structuredContent.checking', true)->assertJson('result.structuredContent.available', true);
+    mcp_check($publisher->checks === 1, 'Account check waited on the site');
+    mcp_check($consumer->runNext(['bluesky']) && $publisher->checks === 2, 'Account check did not refresh');
     $old = mcp_call($api->withHeaders(['MCP-Protocol-Version' => '']), 'postslop_accounts')->json('result');
     mcp_check(
         !array_key_exists('structuredContent', $old)
@@ -321,7 +330,6 @@ try {
         'images' => [],
     ])->assertJson('result.structuredContent.status', 'draft')->assertJson('result.structuredContent.scheduledAt', null)->assertJson('result.structuredContent.images', []);
 
-    $consumer = $app->container->get(Consumer::class);
     mcp_check(!$consumer->runNext(['bluesky']), 'A draft or future schedule was queued early');
     mcp_call($api, 'postslop_publish_post', [
         'id' => $id,

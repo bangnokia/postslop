@@ -2,13 +2,35 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { accountOf, api, cleanUrl, handleOf, PLATFORM_NAMES, type Account, type Accounts, type Group, type Platform, type Post, type PostStatus } from "./api";
 import { Icon } from "./components/icons";
 
+const NAVIGATED = "postslop:navigated";
+
+// Links from before routing by path, such as /#/posts/ID, open the same page.
+if (window.location.hash.startsWith("#/")) {
+  window.history.replaceState(null, "", window.location.hash.slice(1));
+}
+
+// A click on a link to one of the client's own pages changes the page without loading the client again.
+document.addEventListener("click", (event) => {
+  const link = (event.target as Element | null)?.closest?.("a");
+  if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const href = link.getAttribute("href");
+  if (!href?.startsWith("/") || href.startsWith("//") || link.target || link.hasAttribute("download")) return;
+  if (/^\/(?:api|assets)\//.test(href)) return;
+  event.preventDefault();
+  go(href);
+});
+
 export function useRoute(): string[] {
-  const read = () => window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const read = () => window.location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const [route, setRoute] = useState(read);
   useEffect(() => {
     const changed = () => setRoute(read());
-    window.addEventListener("hashchange", changed);
-    return () => window.removeEventListener("hashchange", changed);
+    window.addEventListener("popstate", changed);
+    window.addEventListener(NAVIGATED, changed);
+    return () => {
+      window.removeEventListener("popstate", changed);
+      window.removeEventListener(NAVIGATED, changed);
+    };
   }, []);
   return route;
 }
@@ -23,7 +45,8 @@ export function usePolling(active: boolean, tick: () => void, interval = 1500) {
 }
 
 export function go(path: string) {
-  window.location.hash = path;
+  if (path !== window.location.pathname) window.history.pushState(null, "", path);
+  window.dispatchEvent(new Event(NAVIGATED));
 }
 
 // Any change to posts, from any page, drawer or modal, tells every open view to reload.
@@ -46,6 +69,7 @@ export function usePostsChanged(reload: () => void) {
 export interface AccountState {
   accounts?: Accounts;
   error?: string;
+  // Asking the server, or waiting on an account the server is checking in the background.
   checking: boolean;
   refresh: () => void;
   // Shows the accounts an account change answered with.
@@ -60,9 +84,9 @@ export const usable = (account?: { enabled: boolean; connected: boolean }) => Bo
 export function useAccounts(): AccountState {
   const [accounts, setAccounts] = useState<Accounts>();
   const [error, setError] = useState<string>();
-  const [checking, setChecking] = useState(true);
+  const [loading, setLoading] = useState(true);
   const load = (refresh: boolean) => {
-    setChecking(true);
+    setLoading(true);
     api
       .accounts(refresh)
       .then((value) => {
@@ -70,9 +94,21 @@ export function useAccounts(): AccountState {
         setError(undefined);
       })
       .catch((reason: Error) => setError(reason.message))
-      .finally(() => setChecking(false));
+      .finally(() => setLoading(false));
   };
   useEffect(() => load(false), []);
+  // The server checks accounts on its queues and answers at once; ask again until every check has finished.
+  const pending = Boolean(accounts?.accounts.some((account) => account.checking));
+  usePolling(pending && !loading, () => {
+    api
+      .accounts()
+      .then((value) => {
+        setAccounts(value);
+        setError(undefined);
+      })
+      .catch((reason: Error) => setError(reason.message));
+  }, 2000);
+  const checking = loading || pending;
   const replaceAccount = (account: Account) => setAccounts((current) => current ? {
     ...current,
     accounts: current.accounts.map((item) => item.id === account.id ? account : item),

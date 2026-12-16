@@ -10,6 +10,7 @@ use App\Core\Publishing;
 use App\Social\InstagramPublisher;
 use App\Social\SessionStore;
 use Crab\Contracts\HttpClient\Client;
+use Crab\Queue\Consumer;
 use Crab\Testing\Api;
 
 // An assertion evaluates a boolean condition rather than selecting a behavior.
@@ -109,8 +110,11 @@ try {
     $api->post('/api/v1/accounts/instagram/check', [])
         ->assertStatus(200)
         ->assertJson('id', 'instagram:tester')
-        ->assertJson('available', true)
+        ->assertJson('checking', true)
         ->assertJson('maxImages', 0);
+    $consumer = $app->container->get(Consumer::class);
+    instagram_check($consumer->runNext(['instagram']), 'The account check was not queued on Instagram\'s queue');
+    $api->get('/api/v1/accounts')->assertStatus(200)->assertJson('accounts.0.id', 'instagram:tester')->assertJson('accounts.0.available', true);
     instagram_check($stats()['checks'] === 2, 'The account check did not load the home and profile pages once each');
 
     // Importing over HTTP, as setup --to sends it, checks the account signs in.

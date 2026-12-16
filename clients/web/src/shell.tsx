@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, destinationName, inFlight, outcome, PLATFORM_NAMES, PLATFORMS, postAccounts, signOut, storedToken, type Account, type Platform, type Post, type PostStatus } from "./api";
 import { Icon, type IconName } from "./components/icons";
 import { FILTERS } from "./pages/Posts";
@@ -52,7 +52,7 @@ export function useShellState() {
           if (inFlight(fresh)) return;
           setTracked((current) => current.filter((item) => item.id !== fresh.id));
           postsChanged();
-          const link = { href: `#/posts/${fresh.id}`, label: "View post" };
+          const link = { href: `/posts/${fresh.id}`, label: "View post" };
           if (fresh.status === "published") {
             toast({ tone: "success", text: `Published to ${postAccounts(fresh).map(destinationName).join(", ")}.`, link });
             return;
@@ -109,6 +109,28 @@ const THEMES: { id: Theme; icon: IconName; label: string }[] = [
   { id: "dark", icon: "moon", label: "Dark" },
 ];
 
+type AccountRow = { key: string; platform: Platform; account?: Account; missing?: boolean };
+
+// The sidebar's accounts: one section per group, then the accounts in none and the sites without any account.
+// Without groups it is one unnamed section.
+function accountSections(accounts: AccountState): { name?: string; rows: AccountRow[] }[] {
+  const listing = accounts.accounts;
+  const rows = (ids?: Set<string>) => PLATFORMS.flatMap((platform): AccountRow[] => {
+    const own = listing?.accounts.filter((item) => item.platform === platform && (!ids || ids.has(item.id))) ?? [];
+    if (own.length) return own.map((account) => ({ key: account.id, platform, account }));
+    const connected = listing?.accounts.some((item) => item.platform === platform);
+    return ids || connected ? [] : [{ key: platform, platform, missing: Boolean(listing) }];
+  });
+  const groups = listing?.groups ?? [];
+  if (!groups.length) return [{ rows: rows() }];
+  const grouped = new Set(groups.flatMap((group) => group.accounts));
+  const rest = rows().filter((row) => !row.account || !grouped.has(row.account.id));
+  return [
+    ...groups.map((group) => ({ name: group.name, rows: rows(new Set(group.accounts)) })),
+    ...(rest.length ? [{ name: "Other", rows: rest }] : []),
+  ];
+}
+
 export function Sidebar({ section, filter, accounts, open, onClose }: { section: string; filter?: string; accounts: AccountState; open: boolean; onClose: () => void }) {
   const shell = useShell();
   const counts = useCounts();
@@ -123,7 +145,7 @@ export function Sidebar({ section, filter, accounts, open, onClose }: { section:
     <>
       <div className="sidebar-scrim" data-open={open} onClick={onClose} aria-hidden="true" />
       <aside className="sidebar" data-open={open} aria-label="Postslop">
-        <a className="brand" href="#/" onClick={onClose} aria-label="Postslop home">
+        <a className="brand" href="/" onClick={onClose} aria-label="Postslop home">
           <span className="brand-mark" aria-hidden="true">
             <span />
             <span />
@@ -142,41 +164,42 @@ export function Sidebar({ section, filter, accounts, open, onClose }: { section:
           <kbd className="sidebar-kbd">C</kbd>
         </button>
         <nav className="nav" aria-label="Main">
-          {nav("#/calendar", "calendar", "Calendar", section === "calendar")}
-          {nav("#/compose", "edit", "Compose", section === "compose")}
-          {nav("#/posts", "grid", "Posts", section === "posts" && (!filter || filter === "all"))}
+          {nav("/calendar", "calendar", "Calendar", section === "calendar")}
+          {nav("/compose", "edit", "Compose", section === "compose")}
+          {nav("/posts", "grid", "Posts", section === "posts" && (!filter || filter === "all"))}
           <div className="nav-sub">
             {FILTERS.filter((item) => item.id !== "all").map((item) => (
-              <a key={item.id} className="nav-item nav-item-sub" href={`#/posts/filter/${item.id}`} aria-current={section === "posts" && filter === item.id ? "page" : undefined} onClick={onClose}>
+              <a key={item.id} className="nav-item nav-item-sub" href={`/posts/filter/${item.id}`} aria-current={section === "posts" && filter === item.id ? "page" : undefined} onClick={onClose}>
                 <span className={`nav-dot nav-dot-${item.id}`} aria-hidden="true" />
                 {item.label}
                 {counts[item.id] && <span className="nav-count">{counts[item.id]}</span>}
               </a>
             ))}
           </div>
-          {nav("#/accounts", "user", "Accounts", section === "accounts")}
+          {nav("/accounts", "user", "Accounts", section === "accounts")}
           <div className="nav-sub">
-            {/* Every account, by site; a site without any shows as not connected. */}
-            {PLATFORMS.flatMap((platform): { key: string; platform: Platform; account?: Account; missing?: boolean }[] => {
-              const listing = accounts.accounts;
-              const own = listing?.accounts.filter((item) => item.platform === platform) ?? [];
-              return own.length ? own.map((account) => ({ key: account.id, platform, account })) : [{ key: platform, platform, missing: Boolean(listing) }];
-            }).map(({ key, platform, account, missing }) => {
-              const state = missing ? "off" : !account ? "checking" : !usable(account) ? "off" : account.available ? "ready" : "attention";
-              return (
-                <a
-                  key={key}
-                  className="nav-item nav-item-sub"
-                  href="#/accounts"
-                  onClick={onClose}
-                  title={missing ? "Not connected" : !account ? "Checking…" : !usable(account) ? (account.connected ? "Turned off" : "Not connected") : (account.reason ?? (account.available ? "Ready" : "Needs attention"))}
-                >
-                  <PlatformIcon platform={platform} size={14} />
-                  <span className="sidebar-handle">{account?.handle ? `@${account.handle.replace(/^@/, "")}` : PLATFORM_NAMES[platform]}</span>
-                  <span className="status-dot" data-state={state} aria-label={state} />
-                </a>
-              );
-            })}
+            {/* Every account, by group and then by site; a site without any account shows as not connected. */}
+            {accountSections(accounts).map((section) => (
+              <Fragment key={section.name ?? ""}>
+                {section.name !== undefined && <span className="nav-group">{section.name}</span>}
+                {section.rows.map(({ key, platform, account, missing }) => {
+                  const state = missing ? "off" : !account ? "checking" : !usable(account) ? "off" : account.checking ? "checking" : account.available ? "ready" : "attention";
+                  return (
+                    <a
+                      key={key}
+                      className="nav-item nav-item-sub"
+                      href="/accounts"
+                      onClick={onClose}
+                      title={missing ? "Not connected" : !account || (usable(account) && account.checking) ? "Checking…" : !usable(account) ? (account.connected ? "Turned off" : "Not connected") : (account.reason ?? (account.available ? "Ready" : "Needs attention"))}
+                    >
+                      <PlatformIcon platform={platform} size={14} />
+                      <span className="sidebar-handle">{account?.handle ? `@${account.handle.replace(/^@/, "")}` : PLATFORM_NAMES[platform]}</span>
+                      <span className="status-dot" data-state={state} aria-label={state} />
+                    </a>
+                  );
+                })}
+              </Fragment>
+            ))}
           </div>
         </nav>
         <div className="sidebar-footer">

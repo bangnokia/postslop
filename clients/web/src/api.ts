@@ -70,6 +70,8 @@ export interface Account {
   // What went wrong underneath the reason, such as the background browser's own error.
   detail?: string;
   checkedAt?: string | null;
+  // Being checked in the background; until then the fields above are from the last check, if any.
+  checking?: boolean;
   importedAt?: string | null;
   source?: string | null;
   maxImages: number;

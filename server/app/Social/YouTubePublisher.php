@@ -32,7 +32,8 @@ final readonly class YouTubePublisher implements Publisher
         private string $visibility = 'public',
     ) {
         $this->profilePath = self::profile($profiles, $account);
-        $this->checker = new XBrowserProcess($nodeBinary, $workerPath, 70);
+        // A check may wait 45 seconds for a check already running, then has 60 seconds of its own.
+        $this->checker = new XBrowserProcess($nodeBinary, $workerPath, 115);
         // The worker allows an upload 165 seconds; the queue reclaims a job only after 300.
         $this->uploader = new XBrowserProcess($nodeBinary, $workerPath, 170);
     }

@@ -21,7 +21,7 @@ Start the server with `composer start`. Set `APP_URL` to its public URL, such as
 | Tool | Purpose |
 | --- | --- |
 | `postslop_accounts` | Accounts (`site:handle` IDs), availability, limits, failure details and groups |
-| `postslop_check_account` | Refresh one account's sign-in status |
+| `postslop_check_account` | Refresh one account's sign-in status in the background; `postslop_accounts` shows the result once `checking` is false |
 | `postslop_list_posts` | Saved posts, filtered by statuses, an account or a group, with pagination |
 | `postslop_get_post` | A post and each destination's result |
 | `postslop_create_draft` | Save text, destinations and optional images or one video; never publishes |

@@ -32,11 +32,13 @@ final readonly class PostsApi
         private Publishing $publishing,
     ) {}
 
+    /**
+     * Answers at once: accounts are checked on their sites' queues, as some sites take longer to check than a request
+     * may last. An account still being checked says checking; ask again for the result.
+     */
     public function accounts(ServerRequestInterface $request): array
     {
-        return ($request->getQueryParams()['refresh'] ?? '') === '1'
-            ? $this->publishing->refreshAccounts()
-            : $this->publishing->accounts();
+        return $this->publishing->accountsQueued(($request->getQueryParams()['refresh'] ?? '') === '1');
     }
 
     /** Saves an account's session, as `postslop setup --to=URL` sends it from another machine. */
@@ -46,7 +48,13 @@ final readonly class PostsApi
         $source = is_string($body['source'] ?? null) && preg_match('/^[a-z]{1,20}$/D', $body['source']) === 1
             ? $body['source']
             : 'remote';
-        return $this->publishing->importAccount($platform, $body['handle'] ?? null, $body['session'] ?? null, $source);
+        return $this->publishing->importAccount(
+            $platform,
+            $body['handle'] ?? null,
+            $body['session'] ?? null,
+            $source,
+            wait: false,
+        );
     }
 
     /** $account is an account's ID, such as x:yourname, or a site that holds one account. */
@@ -56,17 +64,17 @@ final readonly class PostsApi
         if (!is_bool($enabled)) {
             throw Failure::invalid('Send {"enabled": true} or {"enabled": false}.');
         }
-        return $this->publishing->setEnabled($account, $enabled);
+        return $this->publishing->setEnabled($account, $enabled, wait: false);
     }
 
     public function removeAccount(string $account): array
     {
-        return $this->publishing->removeAccount($account);
+        return $this->publishing->removeAccount($account, wait: false);
     }
 
     public function checkAccount(string $account): array
     {
-        return $this->publishing->refreshAccount($account);
+        return $this->publishing->checkQueued($account);
     }
 
     public function saveGroup(string $name, ServerRequestInterface $request): array

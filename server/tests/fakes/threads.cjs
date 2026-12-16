@@ -68,7 +68,8 @@ module.exports = async (req, res) => {
       return send(res, 422, { status: 'fail' });
     }
     uploads.set(id, { id, video, sidecar: params.is_sidecar, sha256: createHash('sha256').update(bytes).digest('hex') });
-    return send(res, 200, { status: 'ok', upload_id: id });
+    // Threads echoes upload_id for a photo, but answers a video with only a media_id.
+    return send(res, 200, video ? { status: 'ok', media_id: Number(`17${id}`.slice(0, 17)) } : { status: 'ok', upload_id: id });
   }
   if (req.method === 'POST' && /^\/api\/v1\/media\/configure_(text_only_post|text_post_app_feed|text_post_app_sidecar)\/$/.test(path)) {
     submissions += 1;

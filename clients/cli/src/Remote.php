@@ -103,6 +103,37 @@ final class Remote
         return $data;
     }
 
+    /**
+     * The accounts once the server has checked these ones (every one with null). A server checks accounts in the
+     * background, as a site may take a minute, and lists one still being checked with checking set; an older
+     * server answers with the result at once.
+     *
+     * @param ?list<mixed> $ids
+     * @param \Closure(): void $waiting Called once, when there is something to wait for.
+     */
+    public function settled(array $reply, ?array $ids, \Closure $waiting): array
+    {
+        $checking = static fn(array $reply): bool => (
+            array_filter(
+                $reply['accounts'] ?? [],
+                static fn(mixed $account): bool => (
+                    is_array($account)
+                    && ($account['checking'] ?? false) === true
+                    && ($ids === null || in_array($account['id'] ?? null, $ids, true))
+                ),
+            ) !== []
+        );
+        if ($checking($reply)) {
+            $waiting();
+        }
+        $deadline = time() + 180;
+        while ($checking($reply) && time() < $deadline) {
+            sleep(2);
+            $reply = $this->request('GET', '/accounts');
+        }
+        return $reply;
+    }
+
     private static function privateHost(string $host): bool
     {
         if ($host === 'localhost' || str_ends_with($host, '.local') || str_ends_with($host, '.ts.net')) {

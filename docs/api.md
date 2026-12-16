@@ -49,7 +49,7 @@ Times are UTC. A URL identifies an existing post on that site; it is never an in
 
 ## Accounts — `GET /api/v1/accounts`
 
-A site may hold several accounts, such as your own X account and a product's. An account's `id` is its site and its handle in lowercase, `site:handle`, such as `x:example`. Sign-in checks are cached per account for 30 seconds; `?refresh=1` checks them all again. Bluesky may refresh an expired access token with its saved refresh token. X is checked through the private background browser, which opens no window; each X account has its own browser profile.
+A site may hold several accounts, such as your own X account and a product's. An account's `id` is its site and its handle in lowercase, `site:handle`, such as `x:example`. The endpoint answers at once: sign-in checks run in the background, on each site's own queue, because a site such as YouTube takes up to a minute to check. An account not checked in the last ten minutes, or every account with `?refresh=1`, is checked again; until its check is done it has `"checking": true` and shows its last check, if any. Ask again every few seconds until no account is checking. Bluesky may refresh an expired access token with its saved refresh token. X is checked through the private background browser, which opens no window; each X account has its own browser profile.
 
 ```json
 {
@@ -79,15 +79,15 @@ A site may hold several accounts, such as your own X account and a product's. An
 
 `connected` says a session is saved. `enabled` is false for an account turned off in Postslop: it keeps its session, is not checked, and a post still addressed to it fails for that site with nothing sent. Offer only accounts that are connected and enabled.
 
-`checkedAt` is the UTC time that account's check completed; it is unchanged when answering from cache, and null for missing or disabled accounts. `importedAt` and `source` describe the saved browser session, not proof that it is still accepted.
+`checkedAt` is the UTC time that account's check completed; it is unchanged when answering from cache, and null for missing or disabled accounts and for an account whose first check is still running. `checking` is true while a check of the account waits on, or runs in, its site's queue. `importedAt` and `source` describe the saved browser session, not proof that it is still accepted.
 
-`POST /api/v1/accounts/{account}/check` bypasses only that account's cache and returns a single account object. It never checks other accounts, even when their caches are empty or expired. It uses the same access token as the other API endpoints. Disabled accounts are reported without contacting their sites.
+`POST /api/v1/accounts/{account}/check` checks that account again in the background and answers at once with the single account object, checking; list the accounts for the result. It never checks other accounts, even when their caches are empty or expired. It uses the same access token as the other API endpoints. Disabled accounts are reported without contacting their sites.
 
-Each of these answers with the accounts, as `GET /api/v1/accounts?refresh=1` does:
+Each of these answers at once with the accounts, as `GET /api/v1/accounts` does, with the changed account checked again in the background:
 
 - `PATCH /api/v1/accounts/{account}` with `{"enabled": false}` turns an account off, `true` back on.
 - `DELETE /api/v1/accounts/{account}` forgets the account: its session, its place in any group and, for X, its background browser profile. Its posts stay.
-- `PUT /api/v1/accounts/{site}` with `{"handle": "example", "session": {"cookies": [...], "origins": [...]}, "source": "firefox"}` saves the account signed in on that site, turned on, and checks it signs in. An account with another handle is added beside the site's others; the same handle replaces that account's session. `postslop setup --to=URL` sends this from the machine with the browser; clients do not build sessions themselves. Its new account's ID is `site:handle` in lowercase.
+- `PUT /api/v1/accounts/{site}` with `{"handle": "example", "session": {"cookies": [...], "origins": [...]}, "source": "firefox"}` saves the account signed in on that site, turned on, and checks it signs in; `postslop setup --to=URL` waits for that check. An account with another handle is added beside the site's others; the same handle replaces that account's session. `postslop setup --to=URL` sends this from the machine with the browser; clients do not build sessions themselves. Its new account's ID is `site:handle` in lowercase.
 
 `{account}` is an account's ID, such as `x:example` (`x%3Aexample` when encoded), or a bare site, `x`, `bluesky`, `dev-null`, `linkedin` or `threads`, while that site holds one account; a bare site holding several is refused with 422, and an unknown account answers `404`. `{site}` is one of those sites.
 

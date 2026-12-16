@@ -399,7 +399,12 @@ final readonly class ThreadsPublisher implements Publisher
             body: $attachment->bytes,
         );
         $data = self::json($response);
-        if (!$response->ok() || ($data['status'] ?? null) !== 'ok' || (string) ($data['upload_id'] ?? '') !== $id) {
+        // A photo upload echoes its upload_id; a video upload answers with only a media_id.
+        if (
+            !$response->ok()
+            || ($data['status'] ?? null) !== 'ok'
+            || isset($data['upload_id']) && (string) $data['upload_id'] !== $id
+        ) {
             throw new RemoteSessionFailure('Threads did not confirm the media upload. No post was submitted.');
         }
         return $id;

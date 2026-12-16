@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/support.php';
 
+use App\Core\Platforms;
 use App\Core\Publishing;
 use App\Social\Publisher;
 use App\Social\VideoAttachment;
@@ -73,6 +74,12 @@ try {
         ->get('/api/v1/posts')
         ->assertStatus(200);
     $api->get('/api/v1/accounts')->assertStatus(200)->assertJson('platforms.0.handle', 'fixture');
+    // Listing answers at once and checks the accounts on their sites' queues.
+    $consumer = $app->container->get(Consumer::class);
+    while ($consumer->runNext(Platforms::IDS)) {
+    }
+    $bluesky = static fn(array $listing): array => array_column($listing['accounts'], null, 'id')['bluesky:fixture'];
+    api_check($bluesky($api->get('/api/v1/accounts')->json())['available'], 'The queue did not check the accounts');
 
     $draft = $api->post('/api/v1/posts', [
         'text' => 'from the web',
@@ -123,7 +130,6 @@ try {
         ->assertJson('results.0.status', 'queued');
     $api->post('/api/v1/posts/' . $id . '/publish', [])->assertStatus(200)->assertJson('status', 'publishing');
     api_check($publisher->calls === 0, 'Queuing a post sent it before the queue ran');
-    $consumer = $app->container->get(Consumer::class);
     api_check(
         $consumer->runNext(['bluesky']) && !$consumer->runNext(['bluesky']) && !$consumer->runNext(),
         'Publishing twice did not queue exactly one job, on the site\'s queue',
@@ -166,6 +172,7 @@ try {
         ->assertJson('platforms.0.connected', true)
         ->assertJson('platforms.0.enabled', true)
         ->assertJson('platforms.0.source', 'firefox');
+    api_check($consumer->runNext(['bluesky']) && !$consumer->runNext(Platforms::IDS), 'Importing did not queue one check of the account');
     $api->put('/api/v1/accounts/bluesky', ['handle' => 'bad handle!', 'session' => $session])->assertStatus(422);
     $api->put('/api/v1/accounts/bluesky', ['handle' => 'fixture', 'session' => 'nope'])->assertStatus(422);
     $api->put('/api/v1/accounts/mastodon', ['handle' => 'fixture', 'session' => $session])->assertStatus(404);
@@ -179,7 +186,9 @@ try {
     $consumer->runNext(['bluesky']);
     $api->get('/api/v1/posts/' . $off['id'])->assertJson('status', 'failed');
     api_check($publisher->calls === $calls, 'A turned-off account was published to');
-    $api->patch('/api/v1/accounts/bluesky', ['enabled' => true])->assertStatus(200)->assertJson('platforms.0.available', true);
+    api_check($bluesky($api->patch('/api/v1/accounts/bluesky', ['enabled' => true])->assertStatus(200)->json())['checking'], 'Turning an account on did not check it');
+    api_check($consumer->runNext(['bluesky']) && !$consumer->runNext(Platforms::IDS), 'Turning an account on did not queue one check');
+    api_check($bluesky($api->get('/api/v1/accounts')->json())['available'], 'A turned-on account was not available');
     // Retrying answers at once too; the site's queue resends the failed destination.
     $api->post('/api/v1/posts/' . $off['id'] . '/retry', [])
         ->assertStatus(200)

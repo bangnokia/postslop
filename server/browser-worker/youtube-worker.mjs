@@ -23,8 +23,11 @@ class WorkerError extends Error {
   }
 }
 
-/** One operation at a time per profile; a lock left by a process that died is taken over. */
-async function lockProfile(profilePath) {
+/**
+ * One operation at a time per profile; a lock left by a process that died is taken over. A check waits until the
+ * given time for the run before it, as the web client may check an account that is already being checked.
+ */
+async function lockProfile(profilePath, waitUntil = 0) {
   const path = join(profilePath, 'postslop.lock');
   try {
     const handle = await open(path, 'wx', 0o600);
@@ -33,13 +36,20 @@ async function lockProfile(profilePath) {
     return () => rm(path, { force: true });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    const pid = Number(await readFile(path, 'utf8'));
+    let owner;
+    try { owner = await readFile(path, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') return lockProfile(profilePath, waitUntil); throw error; }
+    const pid = Number(owner);
     let alive = true;
     try { if (Number.isInteger(pid) && pid > 0) process.kill(pid, 0); }
     catch (error) { if (error.code === 'ESRCH') alive = false; }
     if (!alive || ((!Number.isInteger(pid) || pid < 1) && Date.now() - (await stat(path)).mtimeMs > 90000)) {
       await rm(path);
-      return lockProfile(profilePath);
+      return lockProfile(profilePath, waitUntil);
+    }
+    if (Date.now() < waitUntil) {
+      await new Promise((done) => setTimeout(done, 1000));
+      return lockProfile(profilePath, waitUntil);
     }
     throw new WorkerError('Postslop is already checking or uploading to this YouTube channel. Try again shortly.', 'busy');
   }
@@ -117,9 +127,10 @@ async function importSession(context, input) {
   if (!['SID', 'SAPISID', 'LOGIN_INFO'].every((name) => cookies.some((cookie) => cookie.name === name && cookie.value))) {
     throw new WorkerError('The imported YouTube session is missing its sign-in cookies. Import it again.', 'session_missing');
   }
+  // Every cookie counts: Google keeps SID and LOGIN_INFO for months, so a fresh import may differ only in the
+  // short-lived ones (__Secure-1PSIDTS, SIDCC) that bring a signed-out profile back.
   const fingerprint = createHash('sha256').update(JSON.stringify(cookies
-    .filter((cookie) => ['SID', 'LOGIN_INFO'].includes(cookie.name))
-    .map(({ name, value }) => [name, value]).sort())).digest('hex');
+    .map(({ name, domain, value }) => [name, domain, value]).sort())).digest('hex');
   const metadataPath = join(input.profilePath, 'postslop-session.json');
   const previous = await readJson(metadataPath);
   if (previous?.sourceAuthentication !== fingerprint) {
@@ -139,8 +150,13 @@ async function signedInChannel(page, input) {
   if (studio.loggedIn !== true || !/^UC[A-Za-z0-9_-]{22}$/.test(studio.channel ?? '')) {
     throw new WorkerError('The saved YouTube session is signed out or expired. Import your signed-in session again.', 'signed_out');
   }
+  // A YouTube page renews Google's short-lived sign-in cookies (__Secure-1PSIDTS, SIDCC) about 20 seconds after it
+  // loads; a session whose cookies are never renewed is signed out within hours, so the worker waits for it.
+  const rotated = page.waitForResponse((answer) => /^https:\/\/accounts\.youtube\.com\/RotateCookies$/.test(answer.url().split('?')[0]), { timeout: 30000 })
+    .catch(() => null);
   const response = await page.goto(`${input.youtube}/@${input.handle}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   if (response?.status() === 404) throw new WorkerError(`There is no YouTube channel @${input.handle}. Import it again with its handle.`, 'no_channel');
+  await rotated;
   const canonical = await page.locator('link[rel="canonical"]').getAttribute('href', { timeout: 10000 }).catch(() => null);
   const named = /\/channel\/(UC[A-Za-z0-9_-]{22})$/.exec(canonical ?? '')?.[1];
   if (!named) throw new WorkerError(`YouTube did not say which channel @${input.handle} is. Try again later.`, 'unavailable');
@@ -201,6 +217,9 @@ async function publish(page, input, channel, submit, diagnostic) {
   diagnostic.stage = 'submit';
   await submit();
   await done.click();
+  // While its copyright and policy checks run, Studio asks again before publishing ("We're still checking your
+  // content"). The explicit publish already decided, so its "Publish anyway" button is clicked when it appears.
+  await page.getByRole('button', { name: 'Publish anyway' }).click({ timeout: 8000 }).catch(() => {});
   // Studio confirms with a dialog naming the video: "Video published" with its share options, or "Video processing"
   // ("Your … video is still processing") while YouTube finishes it. Either means it is saved as chosen.
   const confirmed = await page.waitForFunction((title) => {
@@ -228,7 +247,7 @@ export async function runWorker(rawInput) {
     catch (error) { if (error instanceof WorkerError) error.code = 'invalid_request'; throw error; }
     await mkdir(input.profilePath, { recursive: true, mode: 0o700 });
     await chmod(input.profilePath, 0o700);
-    unlock = await lockProfile(input.profilePath);
+    unlock = await lockProfile(input.profilePath, input.operation === 'status' ? Date.now() + 45000 : 0);
     if (input.operation === 'publish') {
       journalPath = join(input.profilePath, 'postslop-requests', `${input.requestId}.json`);
       const previous = await readJson(journalPath);
@@ -271,11 +290,13 @@ export async function runWorker(rawInput) {
       await privateJson(join(input.profilePath, 'last-error.json'), {
         stage: diagnostic.stage, code, submitted, at: new Date().toISOString(),
         errorName: ['WorkerError', 'Error', 'TimeoutError'].includes(error?.name) ? error.name : 'Error',
+        // The browser's own words, kept in the private profile to find the cause of an unexpected failure.
+        detail: error instanceof WorkerError ? undefined : String(error?.message ?? error).slice(0, 500),
       }).catch(() => {});
     }
     const message = error instanceof WorkerError ? error.message : submitted
       ? 'Postslop lost confirmation after publishing to YouTube. Check your channel before trying again; this request will not be resubmitted.'
-      : diagnostic.stage === 'account'
+      : diagnostic.stage === 'account' || input?.operation === 'status'
         ? 'Postslop could not check YouTube in its background browser. Check the connection or import the session again.'
         : 'YouTube Studio did not take the upload as expected. Nothing was published; check Studio for a private draft.';
     if (!(error instanceof WorkerError)) process.stderr.write(`YouTube worker stopped (${error?.name ?? 'Error'}) at ${diagnostic.stage}.\n`);

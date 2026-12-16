@@ -19,7 +19,7 @@ final readonly class Home
         }
         return Response::html((string) file_get_contents($path))->withHeader(
             'Content-Security-Policy',
-            "default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'",
         );
     }
 }

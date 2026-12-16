@@ -46,7 +46,7 @@ Without `--to` or `--group`, the command line posts to every account set up and 
 
 `postslop accounts disable ACCOUNT` turns one off without forgetting it: the composer stops offering it and nothing is published to it. `enable` turns it back on and `remove` deletes its session and takes it out of its groups; its posts stay in the history. `ACCOUNT` is an ID such as `x:yourname`, or the site while it holds one account. The web client's Accounts page does the same.
 
-Each account card has its own **Check again** button, plus the session's import source and time, last check time, and details when verification fails. **Check all** checks every enabled account. A single check is also available through `POST /api/v1/accounts/{account}/check`; it returns that account and never checks another. See the [HTTP API](api.md).
+Each account card has its own **Check again** button, plus the session's import source and time, last check time, and details when verification fails. **Check all** checks every enabled account. Checks run in the background on each site's queue, and the page shows **Checking** until each one is done; a YouTube check takes up to a minute. A single check is also available through `POST /api/v1/accounts/{account}/check`; it returns that account and never checks another. See the [HTTP API](api.md).
 
 ## From another computer
 

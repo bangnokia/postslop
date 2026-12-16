@@ -249,7 +249,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
 
   async function finish(post: Post) {
     postsChanged();
-    const link = { href: `#/posts/${post.id}`, label: "View post" };
+    const link = { href: `/posts/${post.id}`, label: "View post" };
     if (inFlight(post)) {
       // Handed to the queue: free the composer now; the shell reports the result when it arrives.
       shell.track(post);
@@ -330,7 +330,9 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
       return !id.includes(":") && all.some((other) => other.platform === id) ? "Choose an account" : "Not connected";
     }
     if (account.available) return "";
-    return !usable(account) ? (account.connected ? "Turned off" : "Not connected") : "Needs attention";
+    if (!usable(account)) return account.connected ? "Turned off" : "Not connected";
+    // Not checked before: its first check is still running.
+    return account.checking && !account.checkedAt ? "Checking…" : "Needs attention";
   };
 
   return (
@@ -491,7 +493,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
           </fieldset>
           {listing && offered.length === 0 && (
             <p className="side-note">
-              <Icon name="alert" /> No account is set up and turned on. <a href="#/accounts">Set up accounts</a>
+              <Icon name="alert" /> No account is set up and turned on. <a href="/accounts">Set up accounts</a>
             </p>
           )}
           {takesNoVideo.length > 0 && (
@@ -507,7 +509,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
           )}
           {unavailable.length > 0 && mode === "now" && (
             <p className="side-note">
-              <Icon name="alert" /> {unavailable.map(destinationName).join(", ")} not ready. <a href="#/accounts">Check accounts</a>
+              <Icon name="alert" /> {unavailable.map(destinationName).join(", ")} not ready. <a href="/accounts">Check accounts</a>
             </p>
           )}
         </section>
@@ -602,7 +604,7 @@ export function Composer({ editing, at, accounts, onDone }: { editing?: string; 
                 Check result
               </button>
             )}
-            <a className="btn btn-ghost btn-sm" href={`#/posts/${sent.id}`}>
+            <a className="btn btn-ghost btn-sm" href={`/posts/${sent.id}`}>
               Open post
             </a>
           </div>

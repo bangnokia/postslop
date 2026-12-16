@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Jobs\CheckAccount;
 use App\Jobs\PublishDelivery;
 use App\PrivateFiles;
 use App\Social\ImageAttachment;
@@ -25,6 +26,15 @@ use Crab\Database\DatabaseException;
 final readonly class Publishing
 {
     private const string ACCOUNTS = 'postslop.accounts';
+    // An account's last check, kept to show while the next one runs.
+    private const string CHECKED = 'postslop.checked';
+    private const int CHECKED_SECONDS = 30 * 86400;
+    // A listing that answers at once shows a check this recent instead of queuing another: checks on one site run
+    // one after another, and a round of slow ones takes longer than the 30 seconds a waiting caller trusts.
+    private const int RECENT_SECONDS = 600;
+    // Marks a check waiting on, or running in, its site's queue. A check that never ran is forgotten after this.
+    private const string CHECKING = 'postslop.checking';
+    private const int CHECKING_SECONDS = 300;
     private const array EDITABLE = ['draft', 'scheduled'];
     // A delivery waiting longer than this was never picked up, so it is failed: nothing was sent.
     private const int STALE_SECONDS = 900;
@@ -80,13 +90,107 @@ final readonly class Publishing
      */
     public function accounts(): array
     {
-        $accounts = array_map(
-            $this->account(...),
-            array_values(array_filter($this->sessions->ids(), fn(string $id): bool => array_key_exists(
-                Platforms::site($id),
-                $this->publishers,
-            ))),
-        );
+        return $this->listing(array_map($this->account(...), $this->checkable()));
+    }
+
+    /**
+     * As accounts(), without waiting on any site, for a caller that must answer at once, such as the HTTP API. An
+     * account not checked in the last 30 seconds, or every account with $refresh, is checked on its site's queue;
+     * meanwhile it says checking, with its last check, if any. Ask again for the result.
+     *
+     * Without $refresh, an account checked in the last ten minutes is not checked again.
+     */
+    public function accountsQueued(bool $refresh = false): array
+    {
+        return $this->listing(array_map(fn(string $id): array => $this->accountQueued(
+            $id,
+            $refresh,
+        ), $this->checkable()));
+    }
+
+    /**
+     * As refreshAccount(), on the account's site's queue: answers at once with the account checking.
+     */
+    public function checkQueued(string $account): array
+    {
+        return $this->accountQueued($this->accountId($account), true);
+    }
+
+    /**
+     * Checks one account again, as its site's queue runs CheckAccount, and stops it saying checking. An account
+     * removed meanwhile is not checked.
+     */
+    public function checkAccount(string $account): void
+    {
+        try {
+            if (in_array($account, $this->sessions->ids(), true)) {
+                $this->cache->delete(self::cacheKey($account));
+                $this->account($account);
+            }
+        } finally {
+            $this->cache->delete(self::checkingKey($account));
+        }
+    }
+
+    /** @return list<string> */
+    private function checkable(): array
+    {
+        return array_values(array_filter($this->sessions->ids(), fn(string $id): bool => array_key_exists(
+            Platforms::site($id),
+            $this->publishers,
+        )));
+    }
+
+    private function accountQueued(string $id, bool $refresh): array
+    {
+        $summary = $this->sessions->summary($id);
+        // An account without a session, or turned off, is not checked, so it is known at once.
+        if (!$summary['connected'] || !$summary['enabled']) {
+            return [...$this->account($id), 'checking' => false];
+        }
+        $last = $this->cache->get(self::checkedKey($id));
+        $last = is_array($last)
+            ? [
+                ...$last,
+                'enabled' => $summary['enabled'],
+                'connected' => $summary['connected'],
+                'importedAt' => $summary['importedAt'],
+                'source' => $summary['source'],
+            ] : null;
+        if (!$this->cache->has(self::checkingKey($id))) {
+            $checkedAt = strtotime((string) ($last['checkedAt'] ?? ''));
+            if (!$refresh && $last !== null && $checkedAt !== false && $checkedAt > (time() - self::RECENT_SECONDS)) {
+                return [...$last, 'checking' => false];
+            }
+            // Of several callers at once, one hands the check to the queue.
+            if ($this->cache->add(self::checkingKey($id), true, self::CHECKING_SECONDS)) {
+                $this->queue->on(Platforms::site($id))->push(CheckAccount::class, account: $id);
+            }
+        }
+        if ($last !== null) {
+            return [...$last, 'checking' => true];
+        }
+        $site = Platforms::site($id);
+        return [
+            'id' => $id,
+            'platform' => $site,
+            'label' => Platforms::LABELS[$site],
+            'available' => false,
+            'handle' => $summary['handle'],
+            'reason' => 'Checking this session…',
+            'enabled' => $summary['enabled'],
+            'connected' => $summary['connected'],
+            'importedAt' => $summary['importedAt'],
+            'source' => $summary['source'],
+            'checkedAt' => null,
+            ...self::limits($site),
+            'checking' => true,
+        ];
+    }
+
+    /** @param list<array> $accounts */
+    private function listing(array $accounts): array
+    {
         return [
             'accounts' => $accounts,
             'platforms' => array_map(static fn(string $site): array => self::site(
@@ -143,7 +247,9 @@ final readonly class Publishing
             $status['handle'] = is_string($status['handle'] ?? null)
                 ? ltrim($status['handle'], '@')
                 : $account['handle'];
-            return [...$status, ...$identity, ...$extra, 'checkedAt' => self::now()];
+            $checked = [...$status, ...$identity, ...$extra, 'checkedAt' => self::now()];
+            $this->cache->set(self::checkedKey($id), $checked, self::CHECKED_SECONDS);
+            return $checked;
         });
     }
 
@@ -224,19 +330,21 @@ final readonly class Publishing
 
     /**
      * Turns an account on or off. A turned-off account keeps its session, is left out of the composer, and any post
-     * still addressed to it fails for that site without sending anything.
+     * still addressed to it fails for that site without sending anything. Without $wait, answers as
+     * accountsQueued() does.
      */
-    public function setEnabled(string $account, bool $enabled): array
+    public function setEnabled(string $account, bool $enabled, bool $wait = true): array
     {
-        $this->sessions->setEnabled($this->accountId($account), $enabled);
-        return $this->refreshAccounts();
+        $account = $this->accountId($account);
+        $this->sessions->setEnabled($account, $enabled);
+        return $this->changed($account, $wait);
     }
 
     /**
      * Forgets an account: its session, its place in any group, and anything it kept on disk. Its posts stay in the
-     * history.
+     * history. Without $wait, answers as accountsQueued() does.
      */
-    public function removeAccount(string $account): array
+    public function removeAccount(string $account, bool $wait = true): array
     {
         $account = $this->accountId($account);
         $this->sessions->remove($account);
@@ -258,15 +366,21 @@ final readonly class Publishing
         if ($folder !== null) {
             self::removeTree($folder);
         }
-        return $this->refreshAccounts();
+        return $this->changed($account, $wait);
     }
 
     /**
      * Saves one account's handle and browser session, as `postslop setup` imports it or as another machine sends
-     * it, beside the site's other accounts, then checks it signs in as that handle.
+     * it, beside the site's other accounts, then checks it signs in as that handle. Without $wait, the check runs
+     * on the site's queue, and this answers as accountsQueued() does.
      */
-    public function importAccount(string $platform, mixed $handle, mixed $session, string $source): array
-    {
+    public function importAccount(
+        string $platform,
+        mixed $handle,
+        mixed $session,
+        string $source,
+        bool $wait = true,
+    ): array {
         self::platform($platform);
         $handle = is_string($handle) ? ltrim(trim($handle), '@') : '';
         if (
@@ -303,7 +417,23 @@ final readonly class Publishing
             ],
             $source,
         );
-        return $this->refreshAccounts();
+        return $this->changed(Platforms::account($platform, $handle), $wait);
+    }
+
+    /**
+     * The accounts after one of them changed: every account checked again, or, without $wait, that account checked
+     * on its site's queue, with its earlier checks forgotten, and the others as accountsQueued() gives them.
+     */
+    private function changed(string $account, bool $wait): array
+    {
+        if ($wait) {
+            return $this->refreshAccounts();
+        }
+        // A check already on the queue may read the session as it was, so another one is queued.
+        $this->cache->delete(self::cacheKey($account));
+        $this->cache->delete(self::checkedKey($account));
+        $this->cache->delete(self::checkingKey($account));
+        return $this->accountsQueued();
     }
 
     /**
@@ -1379,6 +1509,16 @@ final readonly class Publishing
     private static function cacheKey(string $account): string
     {
         return self::ACCOUNTS . '.' . str_replace(':', '.', $account);
+    }
+
+    private static function checkedKey(string $account): string
+    {
+        return self::CHECKED . '.' . str_replace(':', '.', $account);
+    }
+
+    private static function checkingKey(string $account): string
+    {
+        return self::CHECKING . '.' . str_replace(':', '.', $account);
     }
 
     private static function encode(array $value): string

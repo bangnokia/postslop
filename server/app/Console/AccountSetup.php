@@ -115,6 +115,10 @@ final readonly class AccountSetup extends CliCommand
             foreach ($imported as $site => $account) {
                 $accounts = $this->push($remote, $site, $account, $browser);
             }
+            $accounts = $this->settled($remote, $accounts, array_map(
+                static fn(string $site): string => Platforms::account($site, $handles[$site]),
+                array_keys($imported),
+            ));
         }
         if ($remote === null) {
             $this->publishing->importSessions($imported, $browser);
@@ -185,15 +189,51 @@ final readonly class AccountSetup extends CliCommand
     /** @param array{url: string, token: string} $remote */
     private function push(array $remote, string $site, array $account, string $browser): array
     {
+        return $this->answer($remote, fn(array $headers): Response => $this->http->timeout(120)->put(
+            $remote['url'] . '/api/v1/accounts/' . $site,
+            json: ['handle' => $account['handle'], 'session' => $account['session'], 'source' => $browser],
+            headers: $headers,
+        ));
+    }
+
+    /**
+     * The accounts once the server has checked these ones: it checks them in the background, as a site may take a
+     * minute, and lists one still being checked with checking set.
+     *
+     * @param array{url: string, token: string} $remote
+     * @param list<string> $ids
+     */
+    private function settled(array $remote, array $accounts, array $ids): array
+    {
+        $deadline = time() + 180;
+        while (
+            time() < $deadline
+            && array_filter(
+                $accounts['accounts'] ?? [],
+                static fn(array $account): bool => ($account['checking'] ?? false) === true
+                && in_array($account['id'], $ids, true),
+            ) !== []
+        ) {
+            sleep(2);
+            $accounts = $this->answer($remote, fn(array $headers): Response => $this->http->timeout(30)->get(
+                $remote['url'] . '/api/v1/accounts',
+                headers: $headers,
+            ));
+        }
+        return $accounts;
+    }
+
+    /**
+     * @param array{url: string, token: string} $remote
+     * @param \Closure(array<string, string>): Response $send
+     */
+    private function answer(array $remote, \Closure $send): array
+    {
         try {
-            $response = $this->http->timeout(120)->put(
-                $remote['url'] . '/api/v1/accounts/' . $site,
-                json: ['handle' => $account['handle'], 'session' => $account['session'], 'source' => $browser],
-                headers: [
-                    'Accept' => 'application/json',
-                    ...($remote['token'] !== '' ? ['Authorization' => 'Bearer ' . $remote['token']] : []),
-                ],
-            );
+            $response = $send([
+                'Accept' => 'application/json',
+                ...($remote['token'] !== '' ? ['Authorization' => 'Bearer ' . $remote['token']] : []),
+            ]);
         } catch (ClientExceptionInterface) {
             throw Failure::invalid(
                 'Could not reach ' . $remote['url'] . '. Check the address and that Postslop runs there.',

@@ -28,11 +28,11 @@ final readonly class Tools
         $content = self::content();
         $definitions = [
             'postslop_accounts' => [
-                'description' => 'List accounts (each id is site:handle, such as x:yourname; a site may hold several), their availability, text/image/video limits and failure details, and the groups of accounts a post can go to together. Use available accounts only; ask the user to reconnect unavailable accounts. Never request browser cookies.',
+                'description' => 'List accounts (each id is site:handle, such as x:yourname; a site may hold several), their availability, text/image/video limits and failure details, and the groups of accounts a post can go to together. Use available accounts only; ask the user to reconnect unavailable accounts. An account with checking true is being checked in the background and shows its last check meanwhile; call this again in a few seconds for the result (a YouTube check takes up to a minute). Never request browser cookies.',
                 'inputSchema' => self::object([]),
             ],
             'postslop_check_account' => [
-                'description' => 'Refresh the sign-in status of one account without checking the other sites. Returns metadata, never credentials.',
+                'description' => 'Refresh the sign-in status of one account without checking the other sites. The check runs in the background: this answers at once with checking true, and postslop_accounts gives the result once checking is false. Returns metadata, never credentials.',
                 'inputSchema' => self::object(['account' => $account], ['account']),
             ],
             'postslop_list_posts' => [
@@ -130,8 +130,8 @@ final readonly class Tools
     {
         $input = Arguments::validate($arguments, self::definitions()[$name]['inputSchema']);
         return match ($name) {
-            'postslop_accounts' => $this->publishing->accounts(),
-            'postslop_check_account' => $this->publishing->refreshAccount($input['account']),
+            'postslop_accounts' => $this->publishing->accountsQueued(),
+            'postslop_check_account' => $this->publishing->checkQueued($input['account']),
             'postslop_list_posts' => $this->publishing->list(
                 $input['statuses'] ?? [],
                 $input['limit'] ?? 20,
@@ -177,7 +177,11 @@ final readonly class Tools
     private static function content(): array
     {
         return [
-            'text' => ['type' => 'string', 'maxLength' => 3000],
+            'text' => [
+                'type' => 'string',
+                'maxLength' => 3000,
+                'description' => 'The post. For YouTube, the first line is the video\'s title (required, at most 100 characters) and the rest its description; YouTube allows no < or >. Instagram and YouTube take only one video, no images.',
+            ],
             'accounts' => [
                 'type' => 'array',
                 'items' => self::account(),
@@ -205,7 +209,7 @@ final readonly class Tools
                     'mimeType' => ['type' => 'string', 'enum' => ['video/mp4', 'video/quicktime']],
                     'alt' => ['type' => 'string', 'maxLength' => 1000],
                 ], ['data']),
-                'description' => 'One MP4 or MOV video of at most 20 MiB, as base64 bytes, instead of images. Only for destinations whose maxVideoSeconds in postslop_accounts is set; the video must not run longer than any of them.',
+                'description' => 'One MP4 or MOV video of at most 20 MiB, as base64 bytes, instead of images. Only for destinations whose maxVideoSeconds in postslop_accounts is set; the video must not run longer than any of them. A larger video (Instagram and YouTube take up to 100 MiB) can only be posted with the postslop command line on the server, by file path; MCP never reads files on the server.',
             ],
         ];
     }

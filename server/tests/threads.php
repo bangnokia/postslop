@@ -156,9 +156,11 @@ try {
     $reset();
     $api = new Api($app)->withHeaders(['Host' => '127.0.0.1:8087'])->withToken('threads-test-token');
     $api->put('/api/v1/accounts/threads', ['handle' => 'tester', 'session' => $state, 'source' => 'firefox'])->assertStatus(200);
+    // The imported account is checked on Threads' own queue.
+    $consumer = $app->container->get(Consumer::class);
+    threads_check($consumer->runNext(['threads']) && $stats()['submissions'] === 0, 'Importing did not check Threads on its queue');
     $post = $api->post('/api/v1/posts', ['text' => 'Queued through HTTP', 'platforms' => ['threads']])->assertStatus(200)->json();
     threads_check($post['results'][0]['status'] === 'queued' && $stats()['submissions'] === 0, 'HTTP publication did not queue');
-    $consumer = $app->container->get(Consumer::class);
     threads_check(!$consumer->runNext(['x']) && $consumer->runNext(['threads']), 'Threads did not use its own queue');
     $api->get('/api/v1/posts/' . $post['id'])->assertJson('status', 'published');
     $api->patch('/api/v1/accounts/threads', ['enabled' => false])->assertStatus(200);

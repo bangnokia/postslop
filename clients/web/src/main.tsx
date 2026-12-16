@@ -7,7 +7,7 @@ import { Composer, ComposePage } from "./pages/Compose";
 import { PostDetail } from "./pages/PostDetail";
 import { Posts } from "./pages/Posts";
 import { ShellProvider, Sidebar, Toasts, useShellState } from "./shell";
-import { Drawer, Modal, useAccounts, useRoute, useTheme } from "./ui";
+import { Drawer, go, Modal, useAccounts, useRoute, useTheme } from "./ui";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./styles/tokens.css";
@@ -61,7 +61,7 @@ function App() {
           title="Post"
           onClose={() => {
             state.closePost();
-            if (linked) window.location.hash = "#/posts";
+            if (linked) go("/posts");
           }}
         >
           <PostDetail key={state.openPost} id={state.openPost} onClose={state.closePost} />
