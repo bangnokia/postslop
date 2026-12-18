@@ -58,10 +58,18 @@ final readonly class ThreadsPublisher implements Publisher
         'BarcelonaHasInlineReplyComposer' => true,
     ];
 
+    // Seconds to wait before each configure while Threads transcodes a video: about two minutes in all, under the
+    // queue's 300 seconds.
+    private const array PROCESSING_WAITS = [3, 5, 10, 15, 20, 30, 40];
+
+    /**
+     * @param list<int> $processingWaits Seconds to wait before each configure request of a video post.
+     */
     public function __construct(
         private Client $http,
         private SessionStore $sessions,
         private string $account,
+        private array $processingWaits = self::PROCESSING_WAITS,
     ) {}
 
     public function status(): array
@@ -120,8 +128,6 @@ final readonly class ThreadsPublisher implements Publisher
             ];
             if ($video !== null) {
                 $info['gif_media_id'] = null;
-                // Give Threads time to process the upload; never poll by repeating configure.
-                sleep(3);
             }
             $body = [
                 'audience' => 'default',
@@ -148,40 +154,60 @@ final readonly class ThreadsPublisher implements Publisher
             };
             // Uploads do not publish. From this point onward a lost answer must never trigger a resend.
             $submitted = true;
-            $response = count($children) > 1
-                ? $session['client']->request(
-                    'POST',
-                    $session['url'] . $endpoint,
-                    headers: [
-                        ...$session['headers'],
-                        'Content-Type' => 'text/plain;charset=UTF-8',
-                    ],
-                    body: self::encode($body),
-                )
-                : $session['client']->post(
-                    $session['url'] . $endpoint,
-                    form: [
-                        ...$body,
-                        'jazoest' => $session['jazoest'],
-                    ],
-                    headers: $session['headers'],
+            // A video is configured again only while Threads answers that it is still transcoding it, which posts
+            // nothing; any other answer ends the attempt.
+            foreach ($video === null ? [0] : $this->processingWaits as $wait) {
+                if ($wait > 0) {
+                    usleep($wait * 1_000_000);
+                }
+                $response = count($children) > 1
+                    ? $session['client']->request(
+                        'POST',
+                        $session['url'] . $endpoint,
+                        headers: [
+                            ...$session['headers'],
+                            'Content-Type' => 'text/plain;charset=UTF-8',
+                        ],
+                        body: self::encode($body),
+                    )
+                    : $session['client']->post(
+                        $session['url'] . $endpoint,
+                        form: [
+                            ...$body,
+                            'jazoest' => $session['jazoest'],
+                        ],
+                        headers: $session['headers'],
+                    );
+                $code = $response->getStatusCode();
+                $data = self::json($response);
+                if (!self::transcoding($code, $data)) {
+                    break;
+                }
+            }
+            if (self::transcoding($code, $data)) {
+                return $this->result(
+                    'failed',
+                    'Threads was still processing the video when Postslop stopped waiting, so nothing was posted. '
+                        . 'Try again in a few minutes.'
+                        . self::answer($code, $data),
                 );
-            $code = $response->getStatusCode();
-            $data = self::json($response);
+            }
             if ($code >= 500 || $code === 408 || $code === 202) {
-                return $this->unknown();
+                return $this->unknown($code, $data);
             }
             if ($code >= 400 && $code < 500) {
-                return $this->result('failed', 'Threads rejected the post (HTTP ' . $code . ').');
+                return $this->result('failed', 'Threads rejected the post.' . self::answer($code, $data));
             }
-            // Never echo upstream messages: they may contain session values or private page content.
             if (
                 $response->ok()
                 && ($data['status'] ?? null) === 'fail'
                 && ($data['media'] ?? null) === null
                 && ($data['feedpost'] ?? null) === null
             ) {
-                return $this->result('failed', 'Threads rejected the post. Check the account before retrying.');
+                return $this->result(
+                    'failed',
+                    'Threads rejected the post. Check the account before retrying.' . self::answer($code, $data),
+                );
             }
             $media = $data['media'] ?? $data['feedpost']['media'] ?? null;
             if (
@@ -190,7 +216,7 @@ final readonly class ThreadsPublisher implements Publisher
                 || !is_array($media)
                 || !$this->confirmed($media, $session, $text, $attachments)
             ) {
-                return $this->unknown();
+                return $this->unknown($code, $data);
             }
             return [
                 'platform' => 'threads',
@@ -532,12 +558,37 @@ final readonly class ThreadsPublisher implements Publisher
         return is_array($body) ? $body : [];
     }
 
-    private function unknown(): array
+    private function unknown(?int $code = null, array $data = []): array
     {
         return $this->result(
             'unknown',
-            'Threads did not confirm the post and its attachments. Check your profile before posting again; Postslop will not retry automatically.',
+            'Threads did not confirm the post and its attachments. Check your profile before posting again; Postslop will not retry automatically.'
+            . ($code === null ? '' : self::answer($code, $data)),
         );
+    }
+
+    /** Threads' explicit answer that a video is still transcoding: refused, with no post made. */
+    private static function transcoding(int $code, array $data): bool
+    {
+        return (
+            $code === 202
+            && ($data['status'] ?? null) === 'fail'
+            && ($data['media'] ?? null) === null
+            && ($data['feedpost'] ?? null) === null
+            && is_string($data['message'] ?? null)
+            && stripos($data['message'], 'transcode') !== false
+        );
+    }
+
+    /**
+     * Threads' status code and, when it is plain words, its message. Anything else, such as a token or page
+     * content, is never echoed: it may contain session values.
+     */
+    private static function answer(int $code, array $data): string
+    {
+        $message = is_string($data['message'] ?? null) ? rtrim(trim($data['message']), '.!') : '';
+        $words = preg_match('/^[A-Za-z]+(?: [A-Za-z]+){1,15}$/', $message) === 1;
+        return ' (Threads answered HTTP ' . $code . ($words ? ': ' . $message : '') . '.)';
     }
 
     private function result(string $status, string $error): array

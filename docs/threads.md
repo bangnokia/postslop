@@ -1,6 +1,6 @@
 # Threads
 
-Threads is an experimental destination in the CLI, HTTP API, web composer and Raycast extension. Automated checks use a local fake site. Read-only sign-in has been verified with an imported Chrome session; live publication has not been verified. Postslop accepts one MP4 or MOV up to 20 MiB and five minutes, instead of images. It asks Threads to extract the cover frame and submits the post only once.
+Threads is an experimental destination in the CLI, HTTP API, web composer and Raycast extension. Automated checks use a local fake site. Read-only sign-in has been verified with an imported Chrome session; live publication has not been verified. Postslop accepts one MP4 or MOV up to 20 MiB and five minutes, instead of images. It asks Threads to extract the cover frame. While Threads answers that it is still transcoding the video (HTTP 202, `Transcode not finished yet`), which posts nothing, Postslop configures the post again with growing waits for about two minutes; any other answer ends the attempt, and a post that was never taken fails so it can be retried. Results include Threads' status code and, when it is plain words, its message.
 
 ## Setup
 

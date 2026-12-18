@@ -4,6 +4,7 @@ let posts = [];
 let uploads = new Map();
 let scenario = '';
 let submissions = 0;
+let transcodes = 0;
 const send = (res, code, value, headers = {}) => {
   res.writeHead(code, { 'Content-Type': 'application/json', ...headers });
   res.end(typeof value === 'string' ? value : JSON.stringify(value));
@@ -15,7 +16,7 @@ module.exports = async (req, res) => {
   const path = new URL(req.url, 'http://fixture').pathname;
   if (req.method === 'POST' && path === '/__reset') {
     ({ scenario = '' } = bytes.length ? JSON.parse(bytes) : {});
-    posts = []; uploads = new Map(); submissions = 0;
+    posts = []; uploads = new Map(); submissions = 0; transcodes = 0;
     return send(res, 200, { reset: true });
   }
   if (path === '/__stats') return send(res, 200, { posts, uploads: [...uploads.values()], submissions });
@@ -85,6 +86,11 @@ module.exports = async (req, res) => {
       || (!single && !sidecar && input.publish_mode !== 'text_post')) return send(res, 422, { status: 'fail' });
     if (scenario === 'rate-limit') return send(res, 429, { status: 'fail', message: 'fixture-threads-session' });
     if (scenario === 'rejected') return send(res, 200, { status: 'fail', message: 'fixture-threads-session' });
+    // Threads refuses a video it is still transcoding, and posts nothing.
+    if (single && uploads.get(input.upload_id).video && (scenario === 'transcoding-forever' || (scenario === 'transcoding' && transcodes < 2))) {
+      transcodes += 1;
+      return send(res, 202, { status: 'fail', message: 'Transcode not finished yet.' });
+    }
     const media = {
       code: 'Fixture_' + (posts.length + 1), user: { pk: '12345', username: 'tester' },
       caption: { text: input.caption }, media_type: sidecar ? 8 : single ? (uploads.get(input.upload_id).video ? 2 : 1) : 19,

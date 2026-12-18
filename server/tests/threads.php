@@ -10,6 +10,7 @@ use App\Core\VideoFile;
 use App\Core\Publishing;
 use App\Social\SessionStore;
 use App\Social\ThreadsPublisher;
+use App\Social\VideoAttachment;
 use Crab\Contracts\HttpClient\Client;
 use Crab\Queue\Consumer;
 use Crab\Testing\Api;
@@ -120,6 +121,22 @@ try {
             threads_check($seen['uploads'][0]['sha256'] === hash('sha256', $dummy), 'Video bytes changed');
         }
     }
+
+    // While Threads is still transcoding a video it refuses the post; it is configured again until it is taken.
+    $clip = new VideoAttachment('clip.mp4', 'video/mp4', $dummy, 'A fixture clip', 640, 360, 3000);
+    $patient = new ThreadsPublisher($http, $sessions, 'threads:tester', [0, 0, 0]);
+    $reset('transcoding');
+    $sent = $patient->publish(PostRequest::uuid(), 'A processed clip', [], $clip);
+    $seen = $stats();
+    threads_check($sent['status'] === 'published' && $seen['submissions'] === 3 && count($seen['posts']) === 1, 'A transcoding video was not configured again: ' . json_encode($sent));
+    $reset('transcoding-forever');
+    $sent = $patient->publish(PostRequest::uuid(), 'A slow clip', [], $clip);
+    $seen = $stats();
+    threads_check($sent['status'] === 'failed' && $seen['submissions'] === 3 && $seen['posts'] === [], 'Waiting for a transcode did not stop: ' . json_encode($sent));
+    threads_check(str_contains($sent['error'], 'HTTP 202: Transcode not finished yet.'), 'Threads\' answer was not recorded: ' . $sent['error']);
+    $reset('unknown');
+    $sent = $patient->publish(PostRequest::uuid(), 'A lost clip', [], $clip);
+    threads_check($sent['status'] === 'unknown' && $stats()['submissions'] === 1 && str_contains($sent['error'], 'HTTP 502.'), 'An uncertain video was configured again: ' . json_encode($sent));
 
     foreach (['wrong-viewer', 'wrong-profile-id', 'wrong-handle', 'missing-viewer', 'missing-profile', 'expired', 'query-changed', 'upload-failed'] as $scenario) {
         $reset($scenario);
