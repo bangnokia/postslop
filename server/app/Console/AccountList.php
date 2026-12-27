@@ -21,8 +21,8 @@ final readonly class AccountList extends CliCommand
             Show the accounts, check one, turn one on or off, or remove it
             Usage: postslop accounts [--refresh] [--json]
                    postslop accounts check|enable|disable|remove ACCOUNT [--json]
-            ACCOUNT is a site and handle, such as x:yourname, or only the site (x, bluesky, dev-null, linkedin or
-            threads) while it holds one account. A turned-off account keeps its session but is not offered or
+            ACCOUNT is a site and handle, such as x:yourname, or only the site (x, bluesky, dev-null, linkedin,
+            threads, instagram or youtube) while it holds one account. A turned-off account keeps its session but is not offered or
             published to. Removing one deletes its session and takes it out of its groups; its posts stay in the
             history.
             Add an account, or refresh one, with: postslop setup SITE (a site may hold several accounts)
@@ -36,6 +36,10 @@ final readonly class AccountList extends CliCommand
     {
         $action = $input->argument(0);
         $account = $input->argument(1);
+        if ($action === 'add') {
+            $site = $account !== null ? ' ' . $account : ' instagram';
+            throw Failure::invalid('To add or refresh an account, run: postslop setup' . $site);
+        }
         if ($action !== null && $account === null) {
             throw Failure::invalid('Name the account: postslop accounts ' . $action . ' x:yourname');
         }
@@ -44,7 +48,9 @@ final readonly class AccountList extends CliCommand
             'check' => ['accounts' => [$this->publishing->refreshAccount((string) $account)]],
             'enable', 'disable' => $this->publishing->setEnabled((string) $account, $action === 'enable'),
             'remove' => $this->publishing->removeAccount((string) $account),
-            default => throw Failure::invalid('Use: postslop accounts [check|enable|disable|remove ACCOUNT]'),
+            default => throw Failure::invalid(
+                'Use: postslop accounts [check|enable|disable|remove ACCOUNT]. To add an account, run: postslop setup SITE',
+            ),
         };
         if ($input->flag('json')) {
             $output->line(self::json($accounts));

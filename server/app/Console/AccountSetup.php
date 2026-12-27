@@ -66,23 +66,33 @@ final readonly class AccountSetup extends CliCommand
         }
         $profile = self::value($input, 'profile');
         $output->line('Importing from ' . ($browser === 'chrome' ? 'Chrome' : 'Firefox') . '.');
-        $sites = $input->arguments() === [] ? array_keys(self::SITES) : array_values(array_unique($input->arguments()));
-        foreach ($sites as $site) {
-            if (!array_key_exists($site, self::SITES)) {
+        $rawSites = $input->arguments() === [] ? array_keys(self::SITES) : $input->arguments();
+        $sites = [];
+        foreach ($rawSites as $site) {
+            $resolved = BrowserSessions::resolveSite($site);
+            if ($resolved === null) {
                 throw Failure::invalid(
                     'There is no '
                     . $site
-                    . ' site. Name x, bluesky, dev-null, linkedin, threads, instagram or youtube.',
+                    . ' site. Name x, bluesky, dev-null, linkedin, threads, instagram (ig) or youtube (yt).',
                 );
             }
+            $sites[] = $resolved;
         }
+        $sites = array_values(array_unique($sites));
         $remote = self::remote($input);
         $handles = [];
         foreach (array_intersect_key(self::SITES, array_flip($sites)) as $site => $label) {
-            $handle = self::value($input, $site) ?? self::ask('Signed-in ' . $label . ' handle: @');
+            $explicit = self::value($input, $site);
+            if ($explicit === null && stream_isatty(STDIN)) {
+                $output->line($label . ': ' . BrowserSessions::guide($site)['tip']);
+            }
+            $prompt =
+                'Signed-in ' . $label . ' handle' . ($input->arguments() === [] ? ' (blank to skip)' : '') . ': @';
+            $handle = $explicit ?? self::ask($prompt, $site);
             $handle = ltrim(trim($handle), '@');
             // Asked about every site, an empty answer leaves that one out.
-            if ($handle === '' && $input->arguments() === [] && self::value($input, $site) === null) {
+            if ($handle === '' && $input->arguments() === [] && $explicit === null) {
                 continue;
             }
             if (preg_match('/^[A-Za-z0-9._-]+$/D', $handle) !== 1) {
@@ -92,6 +102,11 @@ final readonly class AccountSetup extends CliCommand
         }
         if ($handles === []) {
             throw Failure::invalid('Give the handle of at least one site.');
+        }
+        if ($browser === 'chrome' && $remote !== null && array_key_exists('youtube', $handles)) {
+            $output->line(
+                'Note: Chrome\'s YouTube session usually fails on a remote server. Use a dedicated Firefox profile with --browser=firefox --profile=DIR if the check fails.',
+            );
         }
         try {
             $report = BrowserSessions::read($browser, $profile, $handles);
@@ -262,11 +277,11 @@ final readonly class AccountSetup extends CliCommand
         }
     }
 
-    private static function ask(string $question): string
+    private static function ask(string $question, string $site = 'linkedin'): string
     {
         if (!stream_isatty(STDIN)) {
             throw Failure::invalid(
-                'Name the sites and their handles, such as: postslop setup linkedin --linkedin=NAME',
+                'Name the sites and their handles, such as: postslop setup ' . $site . ' --' . $site . '=NAME',
             );
         }
         fwrite(STDOUT, $question);

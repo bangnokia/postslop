@@ -21,6 +21,67 @@ final class BrowserSessions
         'youtube' => 'YouTube',
     ];
 
+    public const ALIASES = [
+        'twitter' => 'x',
+        'bsky' => 'bluesky',
+        'devnull' => 'dev-null',
+        'li' => 'linkedin',
+        'ig' => 'instagram',
+        'yt' => 'youtube',
+    ];
+
+    /**
+     * Resolve a site name or common shorthand (such as ig, yt, bsky, li) to its canonical site ID.
+     */
+    public static function resolveSite(string $site): ?string
+    {
+        $normalized = strtolower(trim($site));
+        if (array_key_exists($normalized, self::SITES)) {
+            return $normalized;
+        }
+        return self::ALIASES[$normalized] ?? null;
+    }
+
+    /**
+     * Short, user-facing sign-in and handle guidance for a canonical site ID.
+     *
+     * @return array{url: string, tip: string}
+     */
+    public static function guide(string $site): array
+    {
+        return match ($site) {
+            'x' => [
+                'url' => 'https://x.com/',
+                'tip' => 'Sign in at https://x.com/ (handle is your @handle without @).',
+            ],
+            'bluesky' => [
+                'url' => 'https://bsky.app/',
+                'tip' => 'Sign in at https://bsky.app/ (use your full handle, e.g. name.bsky.social).',
+            ],
+            'dev-null' => [
+                'url' => 'https://dev-null.sh/',
+                'tip' => 'Sign in at https://dev-null.sh/.',
+            ],
+            'linkedin' => [
+                'url' => 'https://www.linkedin.com/',
+                'tip' => 'Sign in at https://www.linkedin.com/ (handle is NAME from linkedin.com/in/NAME).',
+            ],
+            'threads' => [
+                'url' => 'https://www.threads.com/',
+                'tip' => 'Sign in at https://www.threads.com/ (not instagram.com or threads.net).',
+            ],
+            'instagram' => [
+                'url' => 'https://www.instagram.com/',
+                'tip' => 'Sign in at https://www.instagram.com/ (handle is your username without @; posts 1 video as a Reel).',
+            ],
+            'youtube' => [
+                'url' => 'https://www.youtube.com/',
+                'tip' => 'Sign in at https://www.youtube.com/ in a dedicated Firefox profile (handle is your channel @handle without @; quit that profile after importing).',
+            ],
+            default => ['url' => '', 'tip' => ''],
+        };
+    }
+
     public static function read(string $browser, ?string $profile, array $handles): array
     {
         if (!in_array($browser, ['chrome', 'firefox'], true)) {
@@ -116,8 +177,13 @@ final class BrowserSessions
                 || $matches[0]['value'] === ''
                 || $site === 'x' && $browser === 'chrome' && (count($matches) !== 1 || $matches[0]['path'] !== '/')
             ) {
+                $url = self::guide($site)['url'];
                 throw new RuntimeException(
-                    'No unambiguous ' . self::SITES[$site] . ' sign-in in that browser profile. Sign in first.',
+                    'No unambiguous '
+                    . self::SITES[$site]
+                    . ' sign-in in that browser profile. Sign in at '
+                    . ($url !== '' ? $url : self::SITES[$site])
+                    . ' first, then run setup again.',
                 );
             }
         }

@@ -82,12 +82,21 @@ final class Application
     private function setup(array $sites, array $options, ?Remote $remote, bool $json): int
     {
         $browser = $options['browser'] ?? 'chrome';
+        $resolved = $sites === []
+            ? array_keys(BrowserSessions::SITES)
+            : array_values(array_unique(array_map(self::site(...), $sites)));
         $handles = [];
-        foreach ($sites === [] ? array_keys(BrowserSessions::SITES) : array_unique($sites) as $site) {
-            self::site($site);
-            $handle = $options[$site] ?? self::ask(
-                'Signed-in ' . BrowserSessions::SITES[$site] . ' handle (blank to skip): @',
-            );
+        foreach ($resolved as $site) {
+            if (!array_key_exists($site, $options) && !$json && stream_isatty(STDIN)) {
+                fwrite(STDERR, BrowserSessions::SITES[$site] . ': ' . BrowserSessions::guide($site)['tip'] . PHP_EOL);
+            }
+            $prompt =
+                'Signed-in '
+                . BrowserSessions::SITES[$site]
+                . ' handle'
+                . ($sites === [] ? ' (blank to skip)' : '')
+                . ': @';
+            $handle = $options[$site] ?? self::ask($prompt, $site);
             $handle = ltrim(trim($handle), '@');
             if ($handle === '' && $sites === []) {
                 continue;
@@ -99,6 +108,13 @@ final class Application
         }
         if ($handles === []) {
             throw new RuntimeException('Name at least one account to import.');
+        }
+        if (!$json && $browser === 'chrome' && $remote !== null && array_key_exists('youtube', $handles)) {
+            fwrite(
+                STDERR,
+                'Note: Chrome\'s YouTube session usually fails on a remote server. Use a dedicated Firefox profile with --browser=firefox --profile=DIR if the check fails.'
+                . PHP_EOL,
+            );
         }
         if ($remote !== null) {
             // Verify the destination and token before reading browser credentials.
@@ -186,18 +202,29 @@ final class Application
         if ($words === []) {
             $reply = $remote->request('GET', '/accounts' . (array_key_exists('refresh', $options) ? '?refresh=1' : ''));
         } else {
+            if ($words[0] === 'add') {
+                $target = isset($words[1])
+                    ? ' ' . (BrowserSessions::resolveSite($words[1]) ?? $words[1])
+                    : ' instagram';
+                throw new RuntimeException(
+                    'To add or refresh an account, run: cpx bangnokia/postslop setup'
+                    . $target
+                    . ' --to='
+                    . $remote->url,
+                );
+            }
             if (
                 count($words) !== 2
                 || !in_array($words[0], ['check', 'enable', 'disable', 'remove'], true)
                 || array_key_exists('refresh', $options)
             ) {
                 throw new RuntimeException(
-                    'Use accounts [check|enable|disable|remove ACCOUNT], or accounts --refresh.',
+                    'Use accounts [check|enable|disable|remove ACCOUNT], or accounts --refresh. To add an account, use setup.',
                 );
             }
             [$action, $account] = $words;
-            self::account($account);
-            $path = '/accounts/' . rawurlencode(strtolower($account));
+            $account = self::account($account);
+            $path = '/accounts/' . rawurlencode($account);
             $reply = match ($action) {
                 'check' => ['accounts' => [$remote->request('POST', $path . '/check', [])]],
                 'enable', 'disable' => $remote->request('PATCH', $path, [
@@ -251,28 +278,33 @@ final class Application
                 . PHP_EOL;
     }
 
-    private static function site(string $site): void
+    private static function site(string $site): string
     {
-        if (!array_key_exists($site, BrowserSessions::SITES)) {
-            throw new RuntimeException('Choose x, bluesky, dev-null, linkedin or threads.');
+        $resolved = BrowserSessions::resolveSite($site);
+        if ($resolved === null) {
+            throw new RuntimeException(
+                'Choose x, bluesky, dev-null, linkedin, threads, instagram or youtube (shorthand: ig, yt, bsky, li).',
+            );
         }
+        return $resolved;
     }
 
     /** An account is site:handle, such as x:yourname, or a site while it holds one account. */
-    private static function account(string $account): void
+    private static function account(string $account): string
     {
         [$site, $handle] = [...explode(':', $account, 2), null];
-        self::site(strtolower($site));
+        $resolved = self::site($site);
         if ($handle !== null && preg_match('/^[A-Za-z0-9._-]{1,100}$/D', $handle) !== 1) {
             throw new RuntimeException('Name the account as site:handle, such as x:yourname.');
         }
+        return $handle !== null ? $resolved . ':' . strtolower($handle) : $resolved;
     }
 
-    private static function ask(string $question): string
+    private static function ask(string $question, string $site = 'threads'): string
     {
         if (!stream_isatty(STDIN)) {
             throw new RuntimeException(
-                'Name each site and handle explicitly, such as: setup threads --threads=YOUR_HANDLE.',
+                'Name each site and handle explicitly, such as: setup ' . $site . ' --' . $site . '=YOUR_HANDLE.',
             );
         }
         fwrite(STDERR, $question);
@@ -322,7 +354,10 @@ final class Application
               cpx bangnokia/postslop accounts [--refresh] --to=https://YOUR_SERVER
               cpx bangnokia/postslop accounts check|enable|disable|remove ACCOUNT --to=https://YOUR_SERVER
 
-            Sites: x, bluesky, dev-null, linkedin, threads, instagram, youtube. Sign in in your browser first.
+            Sites: x, bluesky, dev-null, linkedin, threads, instagram (ig), youtube (yt). Sign in in your browser first.
+            Examples:
+              cpx bangnokia/postslop setup instagram --instagram=YOUR_HANDLE --to=https://YOUR_SERVER
+              cpx bangnokia/postslop setup youtube --browser=firefox --profile=/path/to/profile --youtube=CHANNEL --to=https://YOUR_SERVER
             A site may hold several accounts. ACCOUNT is site:handle, such as x:yourname, or only the
             site while it holds one. Import another account from a separate browser profile with
             --profile, rather than signing out, which usually ends the session already sent.
