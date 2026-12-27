@@ -11,7 +11,7 @@ use RuntimeException;
 // @mago-expect lint:cyclomatic-complexity,kan-defect,halstead,no-boolean-flag-parameter
 final class Application
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.2.0';
     private const VALUES = [
         'to',
         'token',

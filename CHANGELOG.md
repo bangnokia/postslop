@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- Support Instagram (Reels) and YouTube (Shorts/videos) in both the server core and the standalone remote account client (`--instagram`, `--youtube`).
+- Support multiple accounts per site and named account groups, with background per-site account checks.
+- Support video attachments on X, Bluesky, LinkedIn, Threads, Instagram and YouTube, and automatic per-site image resizing.
+- Add Streamable HTTP MCP tools at `/api/v1/mcp` for remote AI agents.
+- Guide end users through adding and refreshing accounts in the web UI and CLI, with shorthand site aliases (`ig`, `yt`, `bsky`, `li`).
+- Upgrade CrabPHP to 0.6.
+
 ## 0.1.0
 
 - First Composer release of `bangnokia/postslop`, with a standalone remote account client runnable through cpx.
